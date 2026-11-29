@@ -147,7 +147,9 @@ local nav = new("ScrollingFrame", {Position = UDim2.new(0, 8, 0, 54), Size = UDi
 new("UIListLayout", {Padding = UDim.new(0, 4)}, nav)
 
 local content = new("Frame", {Position = UDim2.new(0, 142, 0, 0), Size = UDim2.new(1, -152, 1, 0), BackgroundTransparency = 1}, main)
-local pageTitle = txt(content, "Dashboard", UDim2.new(0, 0, 0, 12), UDim2.new(0.4, 0, 0, 24), {font = Enum.Font.GothamBold, size = 17})
+local titleIcon = new("ImageLabel", {BackgroundTransparency = 1, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit,
+	Position = UDim2.new(0, 0, 0, 15), Size = UDim2.new(0, 18, 0, 18)}, content)
+local pageTitle = txt(content, "Dashboard", UDim2.new(0, 26, 0, 12), UDim2.new(0.4, -26, 0, 24), {font = Enum.Font.GothamBold, size = 17})
 
 -- profile chip + minimize
 local chip = new("Frame", {Position = UDim2.new(1, -176, 0, 10), Size = UDim2.new(0, 136, 0, 28),
@@ -163,21 +165,52 @@ local minBtn = new("TextButton", {Text = "–", Font = Enum.Font.GothamBold, Tex
 corner(minBtn, 14); stroke(minBtn, 0.7)
 
 ---------------------------------------------------------------- TABS
+-- TAB ICONS: emoji by default. To use your own picture for a tab, put its asset id in TAB_ICON_IMAGES,
+-- for example:  Dashboard = "123456789",
+local TAB_ICONS = {
+	Dashboard = "🏠", Player = "🏃", Camera = "🎥", Spectate = "👀", Skins = "🎭",
+	Movement = "💨", ["Death FX"] = "💀", Executor = "⚡", Visuals = "✨", Misc = "⚙️",
+}
+local TAB_ICON_IMAGES = {
+	Dashboard = "139929981863901",   -- layout-dashboard
+	Player = "81589895647169",       -- user
+	Camera = "79950339943067",       -- camera
+	Spectate = "100033680381365",    -- eye
+	Skins = "106579555405966",       -- shirt
+	Movement = "139192589041315",    -- footprints
+	["Death FX"] = "137726256442333", -- skull
+	Executor = "106783148545356",    -- terminal
+	Visuals = "138635884129147",     -- sparkles
+	Misc = "80758916183665",         -- settings
+}
+local ICON_RADAR = "138528222906635"  -- radar (SSPY)
+local tabIcons = {}
 local pages, tabBtns = {}, {}
 local function selectTab(name)
-	pageTitle.Text = name
+	local pic = TAB_ICON_IMAGES[name]
+	titleIcon.Visible = pic ~= nil
+	if pic then titleIcon.Image = "rbxassetid://" .. pic end
+	pageTitle.Position = UDim2.new(0, pic and 26 or 0, 0, 12)
+	pageTitle.Text = ((TAB_ICONS[name] and not pic) and (TAB_ICONS[name] .. "  ") or "") .. name
 	for n, p in pairs(pages) do p.Visible = (n == name) end
+	for n, ic in pairs(tabIcons) do tween(ic, 0.2, {ImageColor3 = (n == name) and WHITE or MUTED}) end
 	for n, b in pairs(tabBtns) do
 		tween(b, 0.2, {BackgroundTransparency = (n == name) and 0.3 or 1,
 			TextColor3 = (n == name) and WHITE or MUTED})
 	end
 end
 local function addTab(name)
-	local b = new("TextButton", {Text = name, Font = Enum.Font.GothamMedium, TextSize = 13, TextColor3 = MUTED,
-		TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = BLUE2, BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false}, nav)
+	local img = TAB_ICON_IMAGES[name]
+	local b = new("TextButton", {Text = img and name or ((TAB_ICONS[name] or "") .. "  " .. name), Font = Enum.Font.GothamMedium,
+		TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = BLUE2,
+		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false}, nav)
 	corner(b, 10)
-	new("UIPadding", {PaddingLeft = UDim.new(0, 14)}, b)
+	new("UIPadding", {PaddingLeft = UDim.new(0, img and 38 or 12)}, b)
+	if img then
+		tabIcons[name] = new("ImageLabel", {Image = "rbxassetid://" .. img, ImageColor3 = MUTED, BackgroundTransparency = 1,
+			BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 18, 0, 18),
+			Position = UDim2.new(0, -26, 0.5, -9)}, b)   -- the 38px text padding also shifts children, so -26 = 12px from the left edge
+	end
 	local p = new("ScrollingFrame", {Position = UDim2.new(0, 0, 0, 50), Size = UDim2.new(1, 0, 1, -58),
 		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, ScrollBarImageColor3 = BLUE,
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Visible = false}, content)
@@ -500,7 +533,13 @@ do
 		if ok1 then av.Image = img end
 	end)
 
-	txt(hero, "BONA  ♛", UDim2.new(0, 92, 0, 12), UDim2.new(1, -104, 0, 26), {font = Enum.Font.GothamBold, size = 17})
+	txt(hero, "BONA", UDim2.new(0, 92, 0, 12), UDim2.new(1, -104, 0, 26), {font = Enum.Font.GothamBold, size = 17})
+	do
+		local tw = game:GetService("TextService"):GetTextSize("BONA", 17, Enum.Font.GothamBold, Vector2.new(400, 30)).X
+		new("ImageLabel", {Image = "rbxassetid://127843403295538", ImageColor3 = Color3.fromRGB(255, 215, 90), BackgroundTransparency = 1,
+			BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 20, 0, 20),
+			Position = UDim2.new(0, 92 + tw + 8, 0, 15)}, hero)
+	end
 	txt(hero, "By BONA", UDim2.new(0, 92, 0, 38), UDim2.new(1, -104, 0, 16), {color = MUTED, size = 12})
 	local badge = new("TextLabel", {Text = "Premium", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
 		BackgroundColor3 = INK, BackgroundTransparency = 0.3, Position = UDim2.new(0, 92, 0, 58), Size = UDim2.new(0, 84, 0, 22)}, hero)
@@ -513,9 +552,16 @@ do
 	local qa = new("Frame", {Position = UDim2.new(0, 12, 0, 92), Size = UDim2.new(1, -24, 0, 34), BackgroundTransparency = 1}, hero)
 	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, qa)
 	for _, name in ipairs({"Player", "Movement", "Executor", "Visuals"}) do
-		local b = new("TextButton", {Text = name, Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = WHITE,
+		local img = TAB_ICON_IMAGES[name]
+		local b = new("TextButton", {Text = img and name or ((TAB_ICONS[name] or "") .. " " .. name), Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = WHITE,
 			BackgroundColor3 = INK, BackgroundTransparency = 0.35, Size = UDim2.new(1 / 4, -6, 1, 0), AutoButtonColor = false}, qa)
 		corner(b, 10); stroke(b, 0.6, BLUE)
+		if img then
+			b.TextXAlignment = Enum.TextXAlignment.Left
+			new("UIPadding", {PaddingLeft = UDim.new(0, 28)}, b)
+			new("ImageLabel", {Image = "rbxassetid://" .. img, BackgroundTransparency = 1, BorderSizePixel = 0,
+				ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 14, 0, 14), Position = UDim2.new(0, -20, 0.5, -7)}, b)
+		end
 		b.MouseButton1Click:Connect(function() if pages[name] then selectTab(name) end end)
 	end
 
@@ -2577,10 +2623,14 @@ local function BONA_initExecutor()
 	local modeRow = new("Frame", {Size = UDim2.new(1, -6, 0, 34), BackgroundTransparency = 1}, pExec)
 	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, modeRow)
 	local modeBtns = {}
-	for _, m in ipairs({{"EX", "EX  Executor"}, {"SSPY", "SSPY  SimpleSpy"}}) do
+	for _, m in ipairs({{"EX", "EX  Executor", TAB_ICON_IMAGES.Executor}, {"SSPY", "SSPY  SimpleSpy", ICON_RADAR}}) do
 		local b = new("TextButton", {Text = m[2], Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
 			BackgroundColor3 = INK, BackgroundTransparency = 0.25, AutoButtonColor = false, Size = UDim2.new(0.5, -4, 1, 0)}, modeRow)
 		corner(b, 10); stroke(b, 0.55, BLUE)
+		if m[3] then
+			new("ImageLabel", {Image = "rbxassetid://" .. m[3], BackgroundTransparency = 1, BorderSizePixel = 0,
+				ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 16, 0, 16), Position = UDim2.new(0, 14, 0.5, -8)}, b)
+		end
 		b.Activated:Connect(function() setMode(m[1]) end)
 		modeBtns[m[1]] = b
 	end
