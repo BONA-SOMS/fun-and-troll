@@ -21,12 +21,12 @@ local ok = pcall(function() gui.Parent = (gethui and gethui()) or game:GetServic
 if not ok or not gui.Parent then gui.Parent = lp:WaitForChild("PlayerGui") end
 
 ---------------------------------------------------------------- THEME (swap BLUE for purple if you want Pic 2 colors)
-local BLUE = Color3.fromRGB(90, 180, 255)
-local BLUE2 = Color3.fromRGB(40, 110, 230)
-local INK = Color3.fromRGB(9, 12, 24)
-local CARD = Color3.fromRGB(16, 22, 42)
+local BLUE = Color3.fromRGB(64, 214, 255)
+local BLUE2 = Color3.fromRGB(38, 120, 210)
+local INK = Color3.fromRGB(8, 16, 26)
+local CARD = Color3.fromRGB(18, 38, 54)
 local WHITE = Color3.new(1, 1, 1)
-local MUTED = Color3.fromRGB(150, 170, 205)
+local MUTED = Color3.fromRGB(140, 168, 190)
 
 -- BONA custom assets
 local FLOATING_ICON_IMAGE = "rbxassetid://11603715677"
@@ -68,16 +68,16 @@ end
 local function glass(parent, size, pos)
 	local f = new("Frame", {Size = size, Position = pos, BackgroundColor3 = WHITE, BackgroundTransparency = 0.1,
 		BorderSizePixel = 0, ClipsDescendants = true}, parent)
-	corner(f, 20); stroke(f, 0.55, BLUE)
-	new("UIGradient", {Rotation = 60, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(32, 74, 160)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(11, 16, 34)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(3, 4, 10))})}, f)
+	corner(f, 16); stroke(f, 0.3, BLUE).Thickness = 1.6
+	new("UIGradient", {Rotation = 110, Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(24, 54, 84)),
+		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(11, 24, 40)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(6, 12, 20))})}, f)
 	return f
 end
 
 ---------------------------------------------------------------- HOLDER (window + avatar panel)
-local holder = new("Frame", {Name = "Holder", Size = UDim2.new(0, 700, 0, 330), AnchorPoint = Vector2.new(0.5, 0),
+local holder = new("Frame", {Name = "Holder", Size = UDim2.new(0, 720, 0, 360), AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 0, 60), BackgroundTransparency = 1}, gui)
 local uiScale = new("UIScale", {}, holder)
 local baseScale = 1
@@ -85,7 +85,7 @@ local function fit()
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local v = cam.ViewportSize
-	baseScale = math.clamp(math.min((v.X - 16) / 700, (v.Y - 70) / 330), 0.4, 1)
+	baseScale = math.clamp(math.min((v.X - 16) / 720, (v.Y - 70) / 360), 0.4, 1)
 	uiScale.Scale = baseScale
 end
 fit()
@@ -104,7 +104,7 @@ local menuBackground = new("ImageLabel", {
     ScaleType = Enum.ScaleType.Crop,
     ZIndex = 1
 }, main)
-corner(menuBackground, 20)
+corner(menuBackground, 16)
 
 local menuShade = new("Frame", {
     Name = "MenuBackgroundShade",
@@ -115,9 +115,9 @@ local menuShade = new("Frame", {
     BorderSizePixel = 0,
     ZIndex = 1
 }, main)
-corner(menuShade, 20)
+corner(menuShade, 16)
 
-local avatarPanel = glass(holder, UDim2.new(0, 150, 1, 0), UDim2.new(0, 550, 0, 0))
+local avatarPanel = glass(holder, UDim2.new(0, 170, 1, 0), UDim2.new(0, 550, 0, 0))
 
 -- drag (moves both)
 local dragZone = new("Frame", {Size = UDim2.new(1, 0, 0, 44), BackgroundTransparency = 1}, main)
@@ -140,29 +140,49 @@ do
 end
 
 ---------------------------------------------------------------- SIDEBAR
-txt(main, "◆  BONA", UDim2.new(0, 16, 0, 14), UDim2.new(0, 110, 0, 22), {font = Enum.Font.GothamBold, size = 14})
-new("Frame", {Position = UDim2.new(0, 132, 0, 12), Size = UDim2.new(0, 1, 1, -24), BackgroundColor3 = WHITE,
-	BackgroundTransparency = 0.88, BorderSizePixel = 0}, main)
-local nav = new("ScrollingFrame", {Position = UDim2.new(0, 8, 0, 54), Size = UDim2.new(0, 118, 1, -64), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, ScrollBarImageColor3 = BLUE, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
+txt(main, "◆", UDim2.new(0, 14, 0, 14), UDim2.new(0, 16, 0, 22), {font = Enum.Font.GothamBold, size = 14, color = BLUE})
+txt(main, "BONA HUB", UDim2.new(0, 31, 0, 14), UDim2.new(0, 80, 0, 22), {font = Enum.Font.GothamBold, size = 14})
+corner(new("Frame", {Position = UDim2.new(0, 114, 0, 21), Size = UDim2.new(0, 8, 0, 8), BackgroundColor3 = BLUE, BorderSizePixel = 0}, main), 4)
+new("Frame", {Position = UDim2.new(0, 12, 1, -52), Size = UDim2.new(0, 108, 0, 1), BackgroundColor3 = BLUE,
+	BackgroundTransparency = 0.85, BorderSizePixel = 0}, main)
+new("Frame", {Position = UDim2.new(0, 132, 0, 12), Size = UDim2.new(0, 1, 1, -24), BackgroundColor3 = BLUE,
+	BackgroundTransparency = 0.82, BorderSizePixel = 0}, main)
+local nav = new("ScrollingFrame", {Position = UDim2.new(0, 8, 0, 54), Size = UDim2.new(0, 118, 1, -110), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, ScrollBarImageColor3 = BLUE, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
 new("UIListLayout", {Padding = UDim.new(0, 4)}, nav)
 
 local content = new("Frame", {Position = UDim2.new(0, 142, 0, 0), Size = UDim2.new(1, -152, 1, 0), BackgroundTransparency = 1}, main)
 local titleIcon = new("ImageLabel", {BackgroundTransparency = 1, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit,
 	Position = UDim2.new(0, 0, 0, 15), Size = UDim2.new(0, 18, 0, 18)}, content)
-local pageTitle = txt(content, "Dashboard", UDim2.new(0, 26, 0, 12), UDim2.new(0.4, -26, 0, 24), {font = Enum.Font.GothamBold, size = 17})
+local pageTitle = txt(content, "Dashboard", UDim2.new(0, 26, 0, 12), UDim2.new(0.4, -26, 0, 24), {font = Enum.Font.GothamBold, size = 18})
 
 -- profile chip + minimize
-local chip = new("Frame", {Position = UDim2.new(1, -176, 0, 10), Size = UDim2.new(0, 136, 0, 28),
-	BackgroundColor3 = WHITE, BackgroundTransparency = 0.92}, content)
-corner(chip, 14); stroke(chip, 0.8)
+local chip = new("Frame", {Position = UDim2.new(1, -156, 0, 10), Size = UDim2.new(0, 90, 0, 28),
+	BackgroundColor3 = INK, BackgroundTransparency = 0.4}, content)
+corner(chip, 14); stroke(chip, 0.55, BLUE)
 local headImg = new("ImageLabel", {Position = UDim2.new(0, 3, 0, 3), Size = UDim2.new(0, 22, 0, 22),
 	BackgroundColor3 = BLUE2, BackgroundTransparency = 0.4, BorderSizePixel = 0}, chip)
 corner(headImg, 11)
-txt(chip, lp.DisplayName, UDim2.new(0, 31, 0, 0), UDim2.new(1, -36, 1, 0), {size = 12})
+txt(chip, lp.DisplayName, UDim2.new(0, 31, 0, 0), UDim2.new(1, -36, 1, 0), {size = 11})
 local minBtn = new("TextButton", {Text = "–", Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = WHITE,
-	BackgroundColor3 = INK, BackgroundTransparency = 0.3, Size = UDim2.new(0, 28, 0, 28),
+	BackgroundColor3 = INK, BackgroundTransparency = 0.4, Size = UDim2.new(0, 28, 0, 28),
 	Position = UDim2.new(1, -30, 0, 10), AutoButtonColor = false}, content)
-corner(minBtn, 14); stroke(minBtn, 0.7)
+corner(minBtn, 14); stroke(minBtn, 0.45, BLUE)
+
+-- search pill (filters the sidebar) + inspector toggle
+local searchPill = new("Frame", {Position = UDim2.new(1, -266, 0, 10), Size = UDim2.new(0, 104, 0, 28), BackgroundColor3 = INK,
+	BackgroundTransparency = 0.4, BorderSizePixel = 0}, content)
+corner(searchPill, 14); stroke(searchPill, 0.55, BLUE)
+new("ImageLabel", {Image = "rbxassetid://121018724060431", ImageColor3 = MUTED, BackgroundTransparency = 1, BorderSizePixel = 0,
+	Position = UDim2.new(0, 8, 0, 6), Size = UDim2.new(0, 16, 0, 16)}, searchPill)
+local searchBox = new("TextBox", {Position = UDim2.new(0, 28, 0, 0), Size = UDim2.new(1, -32, 1, 0), BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium, TextSize = 12, TextColor3 = WHITE, PlaceholderText = "Search", PlaceholderColor3 = MUTED,
+	Text = "", ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left}, searchPill)
+local inspBtn = new("TextButton", {Text = "", AutoButtonColor = false, BackgroundColor3 = INK, BackgroundTransparency = 0.4,
+	BorderSizePixel = 0, Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -62, 0, 10)}, content)
+corner(inspBtn, 14); stroke(inspBtn, 0.45, BLUE)
+new("ImageLabel", {Image = "rbxassetid://123109928624974", ImageColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0,
+	Position = UDim2.new(0, 6, 0, 6), Size = UDim2.new(0, 16, 0, 16)}, inspBtn)
+inspBtn.MouseButton1Click:Connect(function() avatarPanel.Visible = not avatarPanel.Visible end)
 
 ---------------------------------------------------------------- TABS
 -- TAB ICONS: emoji by default. To use your own picture for a tab, put its asset id in TAB_ICON_IMAGES,
@@ -185,13 +205,16 @@ local TAB_ICON_IMAGES = {
 }
 local ICON_RADAR = "138528222906635"  -- radar (SSPY)
 local tabIcons = {}
+local TAB_LABEL = {Misc = "Settings"}
+local tabStrokes = {}
 local pages, tabBtns = {}, {}
 local function selectTab(name)
 	local pic = TAB_ICON_IMAGES[name]
 	titleIcon.Visible = pic ~= nil
 	if pic then titleIcon.Image = "rbxassetid://" .. pic end
 	pageTitle.Position = UDim2.new(0, pic and 26 or 0, 0, 12)
-	pageTitle.Text = ((TAB_ICONS[name] and not pic) and (TAB_ICONS[name] .. "  ") or "") .. name
+	pageTitle.Text = ((TAB_ICONS[name] and not pic) and (TAB_ICONS[name] .. "  ") or "") .. (TAB_LABEL[name] or name)
+	for n, st in pairs(tabStrokes) do tween(st, 0.2, {Transparency = (n == name) and 0.05 or 1}) end
 	for n, p in pairs(pages) do p.Visible = (n == name) end
 	for n, ic in pairs(tabIcons) do tween(ic, 0.2, {ImageColor3 = (n == name) and WHITE or MUTED}) end
 	for n, b in pairs(tabBtns) do
@@ -201,10 +224,15 @@ local function selectTab(name)
 end
 local function addTab(name)
 	local img = TAB_ICON_IMAGES[name]
-	local b = new("TextButton", {Text = img and name or ((TAB_ICONS[name] or "") .. "  " .. name), Font = Enum.Font.GothamMedium,
+	local label = TAB_LABEL[name] or name
+	local pinned = (name == "Misc")      -- Settings sits at the bottom of the sidebar
+	local b = new("TextButton", {Text = img and label or ((TAB_ICONS[name] or "") .. "  " .. label), Font = Enum.Font.GothamMedium,
 		TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, BackgroundColor3 = BLUE2,
-		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false}, nav)
+		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 32), AutoButtonColor = false}, pinned and main or nav)
+	if pinned then b.Position = UDim2.new(0, 8, 1, -46); b.Size = UDim2.new(0, 118, 0, 32) end
 	corner(b, 10)
+	tabStrokes[name] = stroke(b, 1, BLUE)
+	tabStrokes[name].Thickness = 1.3
 	new("UIPadding", {PaddingLeft = UDim.new(0, img and 38 or 12)}, b)
 	if img then
 		tabIcons[name] = new("ImageLabel", {Image = "rbxassetid://" .. img, ImageColor3 = MUTED, BackgroundTransparency = 1,
@@ -219,6 +247,14 @@ local function addTab(name)
 	b.MouseButton1Click:Connect(function() selectTab(name) end)
 	return p
 end
+
+-- search pill filters the sidebar tabs (Settings stays)
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local q = searchBox.Text:lower()
+	for n, b in pairs(tabBtns) do
+		if n ~= "Misc" then b.Visible = (q == "") or ((TAB_LABEL[n] or n):lower():find(q, 1, true) ~= nil) end
+	end
+end)
 
 ---------------------------------------------------------------- CARDS + CONTROLS
 local function baseCard(parent, size)
@@ -446,7 +482,7 @@ local function refreshBadges()
 				TextColor3 = MUTED, BackgroundTransparency = 1, Size = UDim2.new(0, 22, 0, slot.size)}, slot.frame)
 		end
 		if shown == 0 and slot.hint then
-			new("TextLabel", {Name = "Hint", Text = "No badges yet. Turn some on in Misc > Fake Badges.", Font = Enum.Font.Gotham,
+			new("TextLabel", {Name = "Hint", Text = "No badges yet. Turn some on in Settings > Fake Badges.", Font = Enum.Font.Gotham,
 				TextSize = 11, TextColor3 = MUTED, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left,
 				Size = UDim2.new(1, 0, 0, slot.size)}, slot.frame)
 		end
@@ -515,17 +551,26 @@ end
 local HERO = {}
 do
 	local MarketplaceService = game:GetService("MarketplaceService")
-	local hero = baseCard(pDash, UDim2.new(1, -6, 0, 138))
-	hero.BackgroundColor3 = WHITE
-	hero.BackgroundTransparency = 0.15
-	new("UIGradient", {Rotation = 20, Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(46, 100, 215)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(14, 22, 48)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(4, 6, 14))})}, hero)
+	local TextService = game:GetService("TextService")
+	local LocalizationService = game:GetService("LocalizationService")
+	local GREENC, YELLOWC, REDC = Color3.fromRGB(80, 220, 130), Color3.fromRGB(255, 205, 90), Color3.fromRGB(255, 110, 120)
 
-	local av = new("ImageLabel", {Position = UDim2.new(0, 12, 0, 12), Size = UDim2.new(0, 66, 0, 66),
-		BackgroundColor3 = WHITE, BackgroundTransparency = 0.88, BorderSizePixel = 0}, hero)
-	corner(av, 16); stroke(av, 0.25, WHITE)
+	-- profile card
+	local hero = new("Frame", {Size = UDim2.new(1, -6, 0, 118), BackgroundColor3 = WHITE, BackgroundTransparency = 0.1,
+		BorderSizePixel = 0, ClipsDescendants = true}, pDash)
+	corner(hero, 14); stroke(hero, 0.3, BLUE).Thickness = 1.6
+	new("UIGradient", {Rotation = 15, Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(38, 96, 150)),
+		ColorSequenceKeypoint.new(0.6, Color3.fromRGB(14, 30, 50)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(8, 16, 28))})}, hero)
+	txt(hero, "BONA - PREMIUM MEMBER", UDim2.new(0, 14, 0, 8), UDim2.new(1, -28, 0, 16), {font = Enum.Font.GothamBold, size = 11, color = BLUE})
+
+	local ring = new("Frame", {Position = UDim2.new(0, 14, 0, 28), Size = UDim2.new(0, 60, 0, 60), BackgroundColor3 = INK, BorderSizePixel = 0}, hero)
+	corner(ring, 30); stroke(ring, 0.05, BLUE).Thickness = 2.5
+	local av = new("ImageLabel", {Position = UDim2.new(0, 3, 0, 3), Size = UDim2.new(1, -6, 1, -6), BackgroundTransparency = 1, BorderSizePixel = 0}, ring)
+	corner(av, 27)
+	local online = new("Frame", {Position = UDim2.new(0, 56, 0, 70), Size = UDim2.new(0, 14, 0, 14), BackgroundColor3 = GREENC, BorderSizePixel = 0}, hero)
+	corner(online, 7); stroke(online, 0, INK).Thickness = 2
 	task.spawn(function()
 		local ok1, img = pcall(function()
 			return Players:GetUserThumbnailAsync(lp.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
@@ -533,80 +578,84 @@ do
 		if ok1 then av.Image = img end
 	end)
 
-	txt(hero, "BONA", UDim2.new(0, 92, 0, 12), UDim2.new(1, -104, 0, 26), {font = Enum.Font.GothamBold, size = 17})
-	do
-		local tw = game:GetService("TextService"):GetTextSize("BONA", 17, Enum.Font.GothamBold, Vector2.new(400, 30)).X
-		new("ImageLabel", {Image = "rbxassetid://127843403295538", ImageColor3 = Color3.fromRGB(255, 215, 90), BackgroundTransparency = 1,
-			BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 20, 0, 20),
-			Position = UDim2.new(0, 92 + tw + 8, 0, 15)}, hero)
-	end
-	txt(hero, "By BONA", UDim2.new(0, 92, 0, 38), UDim2.new(1, -104, 0, 16), {color = MUTED, size = 12})
-	local badge = new("TextLabel", {Text = "Premium", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
-		BackgroundColor3 = INK, BackgroundTransparency = 0.3, Position = UDim2.new(0, 92, 0, 58), Size = UDim2.new(0, 84, 0, 22)}, hero)
-	corner(badge, 11); stroke(badge, 0.4, WHITE)
-	local sess = new("TextLabel", {Text = "Session 00:00", Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = MUTED,
-		BackgroundColor3 = INK, BackgroundTransparency = 0.45, Position = UDim2.new(0, 184, 0, 58), Size = UDim2.new(0, 112, 0, 22)}, hero)
-	corner(sess, 11); stroke(sess, 0.7, WHITE)
+	-- name + the small picture right after it
+	txt(hero, lp.DisplayName, UDim2.new(0, 88, 0, 24), UDim2.new(1, -150, 0, 28), {font = Enum.Font.GothamBold, size = 22})
+	local nw = TextService:GetTextSize(lp.DisplayName, 22, Enum.Font.GothamBold, Vector2.new(400, 30)).X
+	new("ImageLabel", {Name = "NamePic", Image = "rbxassetid://9892064833", BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(0, math.min(88 + nw + 8, 280), 0, 28)}, hero)
+	txt(hero, "ID: " .. lp.UserId, UDim2.new(0, 88, 0, 52), UDim2.new(0, 110, 0, 16), {color = MUTED, size = 11})
+	local pill = new("Frame", {Position = UDim2.new(0, 192, 0, 51), Size = UDim2.new(0, 62, 0, 18), BackgroundColor3 = INK,
+		BackgroundTransparency = 0.45, BorderSizePixel = 0}, hero)
+	corner(pill, 6); stroke(pill, 0.2, BLUE)
+	txt(pill, "Premium", UDim2.new(), UDim2.new(1, 0, 1, 0), {font = Enum.Font.GothamBold, size = 10, color = BLUE, align = Enum.TextXAlignment.Center})
+	local sess = txt(hero, "Session: 00:00", UDim2.new(0, 88, 0, 70), UDim2.new(0, 140, 0, 16), {color = MUTED, size = 11})
 
-	-- quick access (jumps to tabs)
-	local qa = new("Frame", {Position = UDim2.new(0, 12, 0, 92), Size = UDim2.new(1, -24, 0, 34), BackgroundTransparency = 1}, hero)
-	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, qa)
-	for _, name in ipairs({"Player", "Movement", "Executor", "Visuals"}) do
-		local img = TAB_ICON_IMAGES[name]
-		local b = new("TextButton", {Text = img and name or ((TAB_ICONS[name] or "") .. " " .. name), Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = WHITE,
-			BackgroundColor3 = INK, BackgroundTransparency = 0.35, Size = UDim2.new(1 / 4, -6, 1, 0), AutoButtonColor = false}, qa)
-		corner(b, 10); stroke(b, 0.6, BLUE)
-		if img then
-			b.TextXAlignment = Enum.TextXAlignment.Left
-			new("UIPadding", {PaddingLeft = UDim.new(0, 28)}, b)
-			new("ImageLabel", {Image = "rbxassetid://" .. img, BackgroundTransparency = 1, BorderSizePixel = 0,
-				ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 14, 0, 14), Position = UDim2.new(0, -20, 0.5, -7)}, b)
-		end
-		b.MouseButton1Click:Connect(function() if pages[name] then selectTab(name) end end)
+	-- quick buttons (jump to tabs)
+	local qa = new("Frame", {Position = UDim2.new(0, 12, 0, 90), Size = UDim2.new(1, -24, 0, 22), BackgroundTransparency = 1}, hero)
+	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}, qa)
+	local quick = {{"Player Mod", "Player", TAB_ICON_IMAGES.Player}, {"Speed & Jump", "Movement", "125020872044147"},
+		{"Script Exec", "Executor", TAB_ICON_IMAGES.Executor}, {"ESP / Visuals", "Visuals", TAB_ICON_IMAGES.Visuals}}
+	for _, q in ipairs(quick) do
+		local b = new("TextButton", {Text = "", AutoButtonColor = false, BackgroundColor3 = INK, BackgroundTransparency = 0.45,
+			BorderSizePixel = 0, Size = UDim2.new(0.25, -5, 1, 0)}, qa)
+		corner(b, 11); stroke(b, 0.4, BLUE)
+		new("ImageLabel", {Image = "rbxassetid://" .. q[3], ImageColor3 = BLUE, BackgroundTransparency = 1, BorderSizePixel = 0,
+			ScaleType = Enum.ScaleType.Fit, Position = UDim2.new(0, 7, 0, 4), Size = UDim2.new(0, 14, 0, 14)}, b)
+		txt(b, q[1], UDim2.new(0, 25, 0, 0), UDim2.new(1, -27, 1, 0), {size = 10})
+		b.MouseButton1Click:Connect(function() if pages[q[2]] then selectTab(q[2]) end end)
 	end
 
-	-- live stats grid
-	local stats = baseCard(pDash, UDim2.new(1, -6, 0, 0))
-	stats.AutomaticSize = Enum.AutomaticSize.Y
-	new("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
-		PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}, stats)
-	local grid = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, stats)
-	new("UIGridLayout", {CellSize = UDim2.new(0.5, -4, 0, 40), CellPadding = UDim2.new(0, 8, 0, 8),
+	-- four stat cards
+	local grid = new("Frame", {Size = UDim2.new(1, -6, 0, 184), BackgroundTransparency = 1}, pDash)
+	new("UIGridLayout", {CellSize = UDim2.new(0.5, -4, 0, 88), CellPadding = UDim2.new(0, 8, 0, 8),
 		SortOrder = Enum.SortOrder.LayoutOrder}, grid)
-	local function stat(order, title, value)
-		local r = row(grid, 40)
-		r.LayoutOrder = order
-		txt(r, title, UDim2.new(0, 12, 0, 4), UDim2.new(1, -24, 0, 14), {color = MUTED, size = 10})
-		return txt(r, value, UDim2.new(0, 12, 0, 18), UDim2.new(1, -24, 0, 18), {font = Enum.Font.GothamBold, size = 13})
+	local function statCard(order, titleText, iconId, rows)
+		local c = baseCard(grid, UDim2.new())
+		c.LayoutOrder = order
+		new("ImageLabel", {Image = "rbxassetid://" .. iconId, ImageColor3 = BLUE, BackgroundTransparency = 1, BorderSizePixel = 0,
+			ScaleType = Enum.ScaleType.Fit, Position = UDim2.new(0, 10, 0, 7), Size = UDim2.new(0, 16, 0, 16)}, c)
+		txt(c, titleText, UDim2.new(0, 32, 0, 5), UDim2.new(1, -40, 0, 20), {font = Enum.Font.GothamBold, size = 13})
+		local vals = {}
+		for i, r in ipairs(rows) do
+			local y = 30 + (i - 1) * 18
+			txt(c, r[1], UDim2.new(0, 12, 0, y), UDim2.new(0.45, -12, 0, 16), {color = MUTED, size = 11})
+			vals[r[1]] = txt(c, r[2], UDim2.new(0.45, 0, 0, y), UDim2.new(0.55, -12, 0, 16), {size = 11, align = Enum.TextXAlignment.Right})
+		end
+		return vals, c
 	end
-	local playerLbl = stat(1, "Player", lp.DisplayName)
-	do
-		local ts = game:GetService("TextService"):GetTextSize(lp.DisplayName, 13, Enum.Font.GothamBold, Vector2.new(1000, 40))
-		new("ImageLabel", {Name = "NamePic", Image = "rbxassetid://9892064833", BackgroundTransparency = 1, BorderSizePixel = 0,
-			ScaleType = Enum.ScaleType.Fit, Size = UDim2.new(0, 16, 0, 16),
-			Position = UDim2.new(0, math.min(12 + ts.X + 6, 140), 0, 19)}, playerLbl.Parent)
-	end
-	local gameLbl = stat(2, "Game", "Loading...")
-	local pingLbl2 = stat(3, "Ping", "-")
-	local fpsLbl2 = stat(4, "FPS", "-")
-	local timeLbl = stat(5, "Local time", "-")
-	local playersLbl = stat(6, "Players", "-")
+	statCard(1, "Player Stats", "97915995538580", {{"Username", lp.Name}, {"Account Age", lp.AccountAge .. " Days"},
+		{"Role", (lp.UserId == game.CreatorId) and "Creator" or "User"}})
+	local sInfo = statCard(2, "Server Info", "92188766517878", {{"Game", "Loading..."}, {"Status", "Active"}})
+	local perf, perfCard = statCard(3, "Performance", "110273524101447", {{"Ping", "-"}, {"FPS", "-"}, {"Local Time", "-"}})
+	local lobby = statCard(4, "Lobby Info", "98755624629571", {{"Players", "-"}, {"Region", "-"}})
+	local pingDot = new("Frame", {Position = UDim2.new(1, -70, 0, 36), Size = UDim2.new(0, 8, 0, 8), BackgroundColor3 = GREENC,
+		BorderSizePixel = 0}, perfCard)
+	corner(pingDot, 4)
+
 	task.spawn(function()
 		local ok1, info = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
-		gameLbl.Text = (ok1 and info and info.Name) or tostring(game.PlaceId)
+		sInfo.Game.Text = (ok1 and info and info.Name) or tostring(game.PlaceId)
+	end)
+	task.spawn(function()
+		local ok1, region = pcall(function() return LocalizationService:GetCountryRegionForPlayerAsync(lp) end)
+		lobby.Region.Text = ok1 and region or "-"
 	end)
 
 	local started = os.clock()
 	HERO.update = function(fpsValue, pingValue)
-		pingLbl2.Text = pingValue .. " ms"
-		fpsLbl2.Text = fpsValue .. " fps"
-		timeLbl.Text = os.date("%H:%M")
-		playersLbl.Text = #Players:GetPlayers() .. "/" .. Players.MaxPlayers
+		local pc = pingValue < 80 and GREENC or (pingValue < 160 and YELLOWC or REDC)
+		perf.Ping.Text = pingValue .. " ms"
+		perf.Ping.TextColor3 = pc
+		local w = TextService:GetTextSize(perf.Ping.Text, 11, Enum.Font.GothamMedium, Vector2.new(200, 20)).X
+		pingDot.Position = UDim2.new(1, -(12 + w + 14), 0, 36)
+		pingDot.BackgroundColor3 = pc
+		perf.FPS.Text = fpsValue .. " fps"
+		perf["Local Time"].Text = os.date("%H:%M")
+		lobby.Players.Text = #Players:GetPlayers() .. " / " .. Players.MaxPlayers
 		local t = math.floor(os.clock() - started)
-		sess.Text = string.format("Session %02d:%02d", t // 60, t % 60)
+		sess.Text = string.format("Session: %02d:%02d", t // 60, t % 60)
 	end
 end
-
 do
 	local bc = baseCard(pDash, UDim2.new(1, -6, 0, 0))
 	bc.AutomaticSize = Enum.AutomaticSize.Y
@@ -617,43 +666,6 @@ do
 	local strip = new("Frame", {Size = UDim2.new(1, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, bc)
 	addBadgeSlot(strip, 24, 30, true)
 end
-local top = new("Frame", {Size = UDim2.new(1, -6, 0, 124), BackgroundTransparency = 1}, pDash)
-new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, top)
-
--- FPS card
-local fpsCard = baseCard(top, UDim2.new(0.5, -4, 1, 0))
-txt(fpsCard, "Live FPS", UDim2.new(0, 12, 0, 8), UDim2.new(1, -24, 0, 16), {font = Enum.Font.GothamBold, size = 12, color = BLUE})
-local fpsLbl = txt(fpsCard, "60", UDim2.new(0, 12, 0, 24), UDim2.new(1, -24, 0, 32), {font = Enum.Font.GothamBold, size = 26})
-local barBox = new("Frame", {Position = UDim2.new(0, 12, 0, 62), Size = UDim2.new(1, -24, 0, 50), BackgroundTransparency = 1}, fpsCard)
-new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Bottom,
-	Padding = UDim.new(0, 3)}, barBox)
-local bars, hist = {}, {}
-for i = 1, 16 do
-	hist[i] = 0
-	local b = new("Frame", {Size = UDim2.new(0, 7, 0, 3), BackgroundColor3 = BLUE, BackgroundTransparency = 0.15,
-		BorderSizePixel = 0}, barBox)
-	corner(b, 3)
-	bars[i] = b
-end
-
--- Ping card
-local pingCard = baseCard(top, UDim2.new(0.5, -4, 1, 0))
-txt(pingCard, "Ping", UDim2.new(0, 12, 0, 8), UDim2.new(1, -24, 0, 16), {font = Enum.Font.GothamBold, size = 12, color = BLUE})
-local pingLbl = txt(pingCard, "0 ms", UDim2.new(0, 12, 0, 24), UDim2.new(1, -24, 0, 32), {font = Enum.Font.GothamBold, size = 26})
-local track = new("Frame", {Position = UDim2.new(0, 12, 0, 74), Size = UDim2.new(1, -24, 0, 8), BackgroundColor3 = WHITE,
-	BorderSizePixel = 0}, pingCard)
-corner(track, 4)
-new("UIGradient", {Color = ColorSequence.new(BLUE, Color3.fromRGB(255, 90, 110))}, track)
-local marker = new("Frame", {Size = UDim2.new(0, 4, 0, 16), Position = UDim2.new(0, 0, 0.5, -8), BackgroundColor3 = WHITE,
-	BorderSizePixel = 0}, track)
-corner(marker, 2)
-local pingState = txt(pingCard, "Good", UDim2.new(0, 12, 0, 92), UDim2.new(1, -24, 0, 18), {color = MUTED, size = 12})
-
--- Server card
-local srv = listCard(pDash, "Server")
-local vPlayers, vUptime, vPlace, vHealth = infoRow(srv, "Players"), infoRow(srv, "Session time"), infoRow(srv, "Place ID"), infoRow(srv, "Health")
-vPlace.Text = tostring(game.PlaceId)
-
 ---------------------------------------------------------------- PLAYER PAGE
 local pPlayer = addTab("Player")
 local mv = listCard(pPlayer, "Movement")
@@ -3798,26 +3810,47 @@ do
 end
 
 ---------------------------------------------------------------- AVATAR PANEL
-txt(avatarPanel, "Avatar", UDim2.new(0, 14, 0, 12), UDim2.new(1, -28, 0, 16), {font = Enum.Font.GothamBold, size = 12, color = BLUE})
-local avatarImg = new("ImageLabel", {Position = UDim2.new(0, 12, 0, 34), Size = UDim2.new(1, -24, 0, 126),
-	BackgroundColor3 = WHITE, BackgroundTransparency = 0.92, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit}, avatarPanel)
-corner(avatarImg, 14); stroke(avatarImg, 0.75, BLUE)
-txt(avatarPanel, lp.DisplayName, UDim2.new(0, 14, 0, 168), UDim2.new(1, -28, 0, 20), {font = Enum.Font.GothamBold, size = 14})
-txt(avatarPanel, "@" .. lp.Name, UDim2.new(0, 14, 0, 188), UDim2.new(1, -28, 0, 16), {color = MUTED, size = 11})
-txt(avatarPanel, "Health", UDim2.new(0, 14, 0, 218), UDim2.new(1, -28, 0, 14), {color = MUTED, size = 11})
-local hpTrack = new("Frame", {Position = UDim2.new(0, 14, 0, 236), Size = UDim2.new(1, -28, 0, 8), BackgroundColor3 = INK,
+txt(avatarPanel, "PLAYER INSPECTOR", UDim2.new(0, 14, 0, 10), UDim2.new(1, -90, 0, 14), {font = Enum.Font.GothamBold, size = 10, color = MUTED})
+txt(avatarPanel, "Avatar", UDim2.new(0, 14, 0, 22), UDim2.new(1, -90, 0, 26), {font = Enum.Font.GothamBold, size = 18})
+new("Frame", {Position = UDim2.new(0, 0, 0, 54), Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = BLUE, BackgroundTransparency = 0.85, BorderSizePixel = 0}, avatarPanel)
+
+local avFrame = new("Frame", {Position = UDim2.new(0, 14, 0, 64), Size = UDim2.new(1, -28, 0, 138), BackgroundColor3 = INK,
+	BackgroundTransparency = 0.5, BorderSizePixel = 0}, avatarPanel)
+corner(avFrame, 10)
+local avatarImg = new("ImageLabel", {Position = UDim2.new(0, 14, 0, 6), Size = UDim2.new(1, -28, 1, -12), BackgroundTransparency = 1,
+	BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit}, avFrame)
+for _, c in ipairs({{0, 0}, {1, 0}, {0, 1}, {1, 1}}) do      -- the four corner brackets
+	local ox, oy = (c[1] == 0) and 6 or -6, (c[2] == 0) and 6 or -6
+	for _, horizontal in ipairs({true, false}) do
+		new("Frame", {AnchorPoint = Vector2.new(c[1], c[2]), Position = UDim2.new(c[1], ox, c[2], oy),
+			Size = horizontal and UDim2.new(0, 22, 0, 2) or UDim2.new(0, 2, 0, 22), BackgroundColor3 = BLUE, BorderSizePixel = 0}, avFrame)
+	end
+end
+
+txt(avatarPanel, lp.DisplayName, UDim2.new(0, 14, 0, 208), UDim2.new(1, -28, 0, 24), {font = Enum.Font.GothamBold, size = 18})
+txt(avatarPanel, "@" .. lp.Name, UDim2.new(0, 14, 0, 232), UDim2.new(1, -28, 0, 16), {color = MUTED, size = 11})
+do
+	local strip = new("Frame", {Position = UDim2.new(0, 14, 0, 251), Size = UDim2.new(1, -28, 0, 15), BackgroundTransparency = 1}, avatarPanel)
+	addBadgeSlot(strip, 15, 6, false)
+end
+txt(avatarPanel, "HEALTH:", UDim2.new(0, 14, 0, 270), UDim2.new(0, 70, 0, 14), {font = Enum.Font.GothamBold, size = 10, color = MUTED})
+local hpPct = txt(avatarPanel, "100%", UDim2.new(0, 84, 0, 270), UDim2.new(1, -98, 0, 14), {font = Enum.Font.GothamBold, size = 10, align = Enum.TextXAlignment.Right})
+local hpTrack = new("Frame", {Position = UDim2.new(0, 14, 0, 286), Size = UDim2.new(1, -28, 0, 8), BackgroundColor3 = INK,
 	BackgroundTransparency = 0.3, BorderSizePixel = 0}, avatarPanel)
 corner(hpTrack, 4)
-local hpFill = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = BLUE, BorderSizePixel = 0}, hpTrack)
+local hpFill = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = WHITE, BorderSizePixel = 0}, hpTrack)
 corner(hpFill, 4)
-txt(avatarPanel, "Account age", UDim2.new(0, 14, 0, 258), UDim2.new(1, -28, 0, 14), {color = MUTED, size = 11})
-txt(avatarPanel, lp.AccountAge .. " days", UDim2.new(0, 14, 0, 274), UDim2.new(1, -28, 0, 16), {size = 12})
-txt(avatarPanel, "User ID", UDim2.new(0, 14, 0, 296), UDim2.new(1, -28, 0, 14), {color = MUTED, size = 11})
-txt(avatarPanel, tostring(lp.UserId), UDim2.new(0, 14, 0, 310), UDim2.new(1, -28, 0, 14), {size = 11})
-do
-	local strip = new("Frame", {Position = UDim2.new(0, 14, 0, 202), Size = UDim2.new(1, -28, 0, 15), BackgroundTransparency = 1}, avatarPanel)
-	addBadgeSlot(strip, 15, 5, false)
+new("UIGradient", {Color = ColorSequence.new(BLUE2, BLUE)}, hpFill)
+
+local function inspRow(y, iconId, name)
+	new("ImageLabel", {Image = "rbxassetid://" .. iconId, ImageColor3 = MUTED, BackgroundTransparency = 1, BorderSizePixel = 0,
+		ScaleType = Enum.ScaleType.Fit, Position = UDim2.new(0, 14, 0, y + 1), Size = UDim2.new(0, 14, 0, 14)}, avatarPanel)
+	txt(avatarPanel, name, UDim2.new(0, 34, 0, y), UDim2.new(0, 80, 0, 16), {color = MUTED, size = 11})
+	return txt(avatarPanel, "-", UDim2.new(0, 100, 0, y), UDim2.new(1, -114, 0, 16), {size = 11, align = Enum.TextXAlignment.Right})
 end
+inspRow(304, "81589895647169", "User ID").Text = tostring(lp.UserId)
+inspRow(324, "114792700814035", "Account Age").Text = lp.AccountAge .. " Days"
+local inspPing = inspRow(344, "78424889355261", "Ping")
 
 -- A / C switch: A = avatar preview, C = console (with a Clear button)
 do
@@ -3831,7 +3864,7 @@ do
 			if not title and o:IsA("TextLabel") and o.Text == "Avatar" then title = o else table.insert(items, o) end
 		end
 	end
-	if title then title.Size = UDim2.new(1, -90, 0, 16) end
+	if title then title.Size = UDim2.new(1, -90, 0, 26) end
 
 	local function tabBtn(text, x)
 		local b = new("TextButton", {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
@@ -3939,27 +3972,16 @@ local function getPing()
 	if ok3 and v then return math.floor(v) end
 	return math.floor(lp:GetNetworkPing() * 1000)
 end
-local joined = os.clock()
 task.spawn(function()
 	while gui.Parent do
-		table.remove(hist, 1); table.insert(hist, fps)
-		for i, b in ipairs(bars) do
-			tween(b, 0.4, {Size = UDim2.new(0, 7, 0, math.clamp(hist[i] / 120 * 50, 3, 50))})
-		end
-		fpsLbl.Text = fps .. " fps"
 		local ping = getPing()
-		pingLbl.Text = ping .. " ms"
 		if HERO.update then HERO.update(fps, ping) end
-		marker.Position = UDim2.new(math.clamp(ping / 300, 0, 0.97), 0, 0.5, -8)
-		pingState.Text = ping < 80 and "Good" or (ping < 160 and "Fair" or "High")
-		vPlayers.Text = #Players:GetPlayers() .. "/" .. Players.MaxPlayers
-		local t = math.floor(os.clock() - joined)
-		vUptime.Text = string.format("%02d:%02d", t // 60, t % 60)
+		inspPing.Text = ping .. " ms"
 		local h = hum()
 		if h and h.MaxHealth > 0 then
 			local a = math.clamp(h.Health / h.MaxHealth, 0, 1)
 			tween(hpFill, 0.3, {Size = UDim2.new(a, 0, 1, 0)})
-			vHealth.Text = math.floor(h.Health) .. "/" .. math.floor(h.MaxHealth)
+			hpPct.Text = math.floor(a * 100 + 0.5) .. "%"
 		end
 		task.wait(0.5)
 	end
