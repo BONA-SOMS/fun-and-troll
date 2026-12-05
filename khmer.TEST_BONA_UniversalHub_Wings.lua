@@ -85,8 +85,11 @@ local function fit()
 	local cam = workspace.CurrentCamera
 	if not cam then return end
 	local v = cam.ViewportSize
-	baseScale = math.clamp(math.min((v.X - 16) / 720, (v.Y - 70) / 360), 0.4, 1)
+	-- Fit the complete 720x360 hub inside the usable screen area on phones/tablets.
+	baseScale = math.clamp(math.min((v.X - 20) / 720, (v.Y - 84) / 360), 0.35, 1)
 	uiScale.Scale = baseScale
+	local visibleHeight = 360 * baseScale
+	holder.Position = UDim2.new(0.5, 0, 0, math.max(8, (v.Y - visibleHeight) * 0.5))
 end
 fit()
 if workspace.CurrentCamera then workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit) end
@@ -188,11 +191,12 @@ inspBtn.MouseButton1Click:Connect(function() avatarPanel.Visible = not avatarPan
 -- TAB ICONS: emoji by default. To use your own picture for a tab, put its asset id in TAB_ICON_IMAGES,
 -- for example:  Dashboard = "123456789",
 local TAB_ICONS = {
-	Dashboard = "🏠", Player = "🏃", Camera = "🎥", Spectate = "👀", Skins = "🎭",
+	Dashboard = "🏠", Player = "🏃", Camera = "🎥", Spectate = "👀", ["Server Hop"] = "🌐", Skins = "🎭",
 	Movement = "💨", ["Death FX"] = "💀", Executor = "⚡", Visuals = "✨", Misc = "⚙️",
 }
 local TAB_ICON_IMAGES = {
 	Dashboard = "139929981863901",   -- layout-dashboard
+	["Server Hop"] = "6031265976", -- server/network
 	Player = "81589895647169",       -- user
 	Camera = "79950339943067",       -- camera
 	Spectate = "100033680381365",    -- eye
@@ -201,6 +205,8 @@ local TAB_ICON_IMAGES = {
 	["Death FX"] = "137726256442333", -- skull
 	Executor = "106783148545356",    -- terminal
 	Visuals = "138635884129147",     -- sparkles
+	["Executor Test"] = "128406680901165", -- flask
+	AI = "80451686744860",                 -- bot
 	Misc = "80758916183665",         -- settings
 }
 local ICON_RADAR = "138528222906635"  -- radar (SSPY)
@@ -345,6 +351,7 @@ local function infoRow(parent, name)
 end
 
 ---------------------------------------------------------------- FEATURES
+local HubAPI = {}   -- toggle setters, so the AI tab can switch hub features on and off
 local S = {speedOn = false, speed = 32, jumpOn = false, jump = 100, infJump = false,
 	noclip = false, fly = false, flySpeed = 60, esp = false}
 local function hum() local c = lp.Character return c and c:FindFirstChildOfClass("Humanoid") end
@@ -399,18 +406,218 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
-local espObjs = {}
-local function clearESP(p) if espObjs[p] then espObjs[p]:Destroy() espObjs[p] = nil end end
-local function addESP(p)
-	if p == lp or not S.esp or not p.Character then return end
-	clearESP(p)
-	espObjs[p] = new("Highlight", {FillColor = BLUE, OutlineColor = WHITE, FillTransparency = 0.5,
-		DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, p.Character)
+-- Modular ESP system. Each visual is independent and can be enabled separately.
+local ESP = {
+	player = false, name = false, line = false, skeleton = false,
+	minecraft = false, roblox = false, charm = false, coords = false,
+}
+local espPlayers = {}
+local espPlayerConnections = {}
+local espOverlay = new("Frame", {Name = "BONA_ESP_Overlay", BackgroundTransparency = 1,
+	Position = UDim2.fromScale(0, 0), Size = UDim2.fromScale(1, 1), BorderSizePixel = 0,
+	Active = false, ZIndex = 20}, gui)
+local ESP_COLORS = {
+	player = BLUE, name = WHITE, line = BLUE, skeleton = Color3.fromRGB(80, 255, 170),
+	minecraft = Color3.fromRGB(80, 220, 255), roblox = Color3.fromRGB(255, 190, 70),
+	charm = Color3.fromRGB(190, 100, 255), coords = WHITE,
+}
+
+local function makeScreenLine(parent, color, thickness)
+	local f = new("Frame", {Name = "ESPLine", AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = color, BorderSizePixel = 0, Size = UDim2.fromOffset(1, thickness or 2),
+		Visible = false, ZIndex = 20}, parent)
+	return f
 end
-local function hookPlayer(p) p.CharacterAdded:Connect(function() task.wait(0.5) addESP(p) end) end
-for _, p in ipairs(Players:GetPlayers()) do hookPlayer(p) end
-Players.PlayerAdded:Connect(hookPlayer)
-Players.PlayerRemoving:Connect(clearESP)
+
+local function setSegment(frame, a, b)
+	if not a or not b then frame.Visible = false return end
+	local delta = b - a
+	local length = delta.Magnitude
+	if length < 1 then frame.Visible = false return end
+	frame.Position = UDim2.fromOffset((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5)
+	frame.Size = UDim2.fromOffset(length, frame.Size.Y.Offset)
+	frame.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+	frame.Visible = true
+end
+
+-- Rig-specific skeleton connections. R6 and R15 use different body-part names.
+local SKELETON_LINKS_R6 = {
+    {"Head", "Torso"},
+    {"Torso", "Left Arm"}, {"Torso", "Right Arm"},
+    {"Torso", "Left Leg"}, {"Torso", "Right Leg"},
+}
+local SKELETON_LINKS_R15 = {
+    {"Head", "UpperTorso"},
+    {"UpperTorso", "LowerTorso"},
+    {"UpperTorso", "LeftUpperArm"}, {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
+    {"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
+    {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
+    {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
+}
+
+local function destroyEntry(p)
+	local e = espPlayers[p]
+	if not e then return end
+	for _, obj in ipairs(e.objects or {}) do pcall(function() obj:Destroy() end) end
+	for _, conn in ipairs(e.connections or {}) do pcall(function() conn:Disconnect() end) end
+	espPlayers[p] = nil
+end
+
+local function makeBillboard(character, nameText)
+	local head = character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+	if not head then return nil end
+	local bb = new("BillboardGui", {Name = "BONA_ESP_Info", Adornee = head, AlwaysOnTop = true,
+		Size = UDim2.fromOffset(190, 42), StudsOffset = Vector3.new(0, 2.7, 0), MaxDistance = 2000}, gui.Parent)
+	local label = new("TextLabel", {Name = "Info", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+		Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE, TextStrokeTransparency = 0.25,
+		Text = nameText, TextWrapped = true}, bb)
+	return bb, label
+end
+
+local function makeAdornment(parent, part, color, scale)
+	local box = new("BoxHandleAdornment", {Name = "BONA_ESP_Box", Adornee = part,
+		Size = part.Size * (scale or 1.04), Color3 = color, Transparency = 0.45,
+		AlwaysOnTop = true, ZIndex = 5}, parent)
+	return box
+end
+
+local function buildPlayer(p)
+	if p == lp then return end
+	destroyEntry(p)
+	local character = p.Character
+	if not character then return end
+	local e = {objects = {}, connections = {}, lines = {}, skeleton = {}, adornments = {}}
+	espPlayers[p] = e
+	local function keep(obj) if obj then table.insert(e.objects, obj) end return obj end
+
+	if ESP.player then
+		keep(new("Highlight", {Name = "BONA_ESP_Player", Adornee = character, FillColor = ESP_COLORS.player,
+			OutlineColor = WHITE, FillTransparency = 0.78, OutlineTransparency = 0.05,
+			DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, character))
+	end
+	if ESP.charm then
+		keep(new("Highlight", {Name = "BONA_ESP_Charm", Adornee = character, FillColor = ESP_COLORS.charm,
+			OutlineColor = Color3.fromRGB(235, 190, 255), FillTransparency = 0.38,
+			OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, character))
+	end
+	if ESP.name or ESP.coords then
+		local bb, label = makeBillboard(character, p.DisplayName or p.Name)
+		keep(bb); e.infoLabel = label
+	end
+	if ESP.line then keep(makeScreenLine(espOverlay, ESP_COLORS.line, 2)); e.lines[1] = e.objects[#e.objects] end
+	if ESP.skeleton then
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        local links = (humanoid and humanoid.RigType == Enum.HumanoidRigType.R6) and SKELETON_LINKS_R6 or SKELETON_LINKS_R15
+        e.skeletonLinks = links
+        for _ = 1, #links do
+            local line = makeScreenLine(espOverlay, ESP_COLORS.skeleton, 2)
+            table.insert(e.skeleton, line); keep(line)
+        end
+    end
+	if ESP.minecraft or ESP.roblox then
+		local folder = new("Folder", {Name = "BONA_ESP_Hitboxes"}, workspace)
+		keep(folder)
+		if ESP.minecraft then
+			for _, part in ipairs(character:GetDescendants()) do
+				if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+					table.insert(e.adornments, makeAdornment(folder, part, ESP_COLORS.minecraft, 1.06))
+				end
+			end
+		end
+		if ESP.roblox then
+			local root = character:FindFirstChild("HumanoidRootPart")
+			if root then table.insert(e.adornments, makeAdornment(folder, root, ESP_COLORS.roblox, 1.15)) end
+		end
+	end
+end
+
+local function refreshESP()
+	for _, p in ipairs(Players:GetPlayers()) do
+		if p ~= lp then buildPlayer(p) end
+	end
+end
+
+local function setESPFeature(key, value)
+	ESP[key] = value
+	refreshESP()
+end
+
+local function hookESPPlayer(p)
+	if p == lp or espPlayerConnections[p] then return end
+	local conn = p.CharacterAdded:Connect(function()
+		task.wait(0.35)
+		buildPlayer(p)
+	end)
+	local removing = p.CharacterRemoving:Connect(function() destroyEntry(p) end)
+	espPlayerConnections[p] = {conn, removing}
+	if p.Character then task.defer(buildPlayer, p) end
+end
+for _, p in ipairs(Players:GetPlayers()) do hookESPPlayer(p) end
+Players.PlayerAdded:Connect(hookESPPlayer)
+Players.PlayerRemoving:Connect(function(p)
+	destroyEntry(p)
+	local links = espPlayerConnections[p]
+	if links then for _, conn in ipairs(links) do conn:Disconnect() end end
+	espPlayerConnections[p] = nil
+end)
+
+local function projectPart(character, partName, camera)
+    local part = character:FindFirstChild(partName)
+    if not part or not part:IsA("BasePart") then return nil end
+    -- WorldToScreenPoint matches normal ScreenGui coordinates (including the top-bar inset).
+    local point = camera:WorldToScreenPoint(part.Position)
+    if point.Z <= 0 then return nil end
+    return Vector2.new(point.X, point.Y)
+end
+
+RunService.RenderStepped:Connect(function()
+	local camera = workspace.CurrentCamera
+	if not camera then return end
+	for p, e in pairs(espPlayers) do
+		local character = p.Character
+		if not character then
+			for _, f in ipairs(e.lines or {}) do f.Visible = false end
+			for _, f in ipairs(e.skeleton or {}) do f.Visible = false end
+		else
+			if e.infoLabel then
+				local root = character:FindFirstChild("HumanoidRootPart")
+				local bits = {}
+				if ESP.name then table.insert(bits, p.DisplayName or p.Name) end
+				if ESP.coords and root then
+					local pos = root.Position
+					table.insert(bits, string.format("X %.1f  Y %.1f  Z %.1f", pos.X, pos.Y, pos.Z))
+				end
+				e.infoLabel.Text = table.concat(bits, "\n")
+				e.infoLabel.Visible = #bits > 0
+			end
+            if ESP.line and e.lines[1] then
+                local root = character:FindFirstChild("HumanoidRootPart")
+                local point
+                if root then point = camera:WorldToScreenPoint(root.Position) end
+                if point and point.Z > 0 then
+                    -- Start at the bottom-center of the actual screen overlay.
+                    local inset = game:GetService("GuiService"):GetGuiInset()
+                    local bottomY = camera.ViewportSize.Y + inset.Y
+                    setSegment(e.lines[1], Vector2.new(camera.ViewportSize.X * 0.5, bottomY - 8), Vector2.new(point.X, point.Y))
+                else
+                    e.lines[1].Visible = false
+                end
+            end
+            if ESP.skeleton and #e.skeleton > 0 then
+                local links = e.skeletonLinks or SKELETON_LINKS_R15
+                for i, link in ipairs(links) do
+                    local a = projectPart(character, link[1], camera)
+                    local b = projectPart(character, link[2], camera)
+                    local frame = e.skeleton[i]
+                    if frame then setSegment(frame, a, b) end
+                end
+            end
+		end
+	end
+end)
+
+-- Keep the legacy AI/API toggle working as Player ESP.
+local function setLegacyPlayerESP(v) setESPFeature("player", v) end
 
 local oldLight
 local function setFullbright(on)
@@ -594,7 +801,7 @@ do
 	local qa = new("Frame", {Position = UDim2.new(0, 12, 0, 90), Size = UDim2.new(1, -24, 0, 22), BackgroundTransparency = 1}, hero)
 	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}, qa)
 	local quick = {{"Player Mod", "Player", TAB_ICON_IMAGES.Player}, {"Speed & Jump", "Movement", "125020872044147"},
-		{"Script Exec", "Executor", TAB_ICON_IMAGES.Executor}, {"ESP / Visuals", "Visuals", TAB_ICON_IMAGES.Visuals}}
+		{"Script Exec", "Executor", TAB_ICON_IMAGES.Executor}, {"ESP Functions", "ESP", "6031265976"}}
 	for _, q in ipairs(quick) do
 		local b = new("TextButton", {Text = "", AutoButtonColor = false, BackgroundColor3 = INK, BackgroundTransparency = 0.45,
 			BorderSizePixel = 0, Size = UDim2.new(0.25, -5, 1, 0)}, qa)
@@ -669,20 +876,20 @@ end
 ---------------------------------------------------------------- PLAYER PAGE
 local pPlayer = addTab("Player")
 local mv = listCard(pPlayer, "Movement")
-toggle(mv, "Speed", function(v)
+HubAPI.speed = toggle(mv, "Speed", function(v)
 	S.speedOn = v
 	if not v then local h = hum() if h then h.WalkSpeed = 16 end end
 end)
 slider(mv, "Walk Speed", 16, 200, S.speed, function(v) S.speed = v end)
-toggle(mv, "Jump Power", function(v)
+HubAPI.jump = toggle(mv, "Jump Power", function(v)
 	S.jumpOn = v
 	if not v then local h = hum() if h then h.JumpPower = 50 end end
 end)
 slider(mv, "Jump Height", 50, 300, S.jump, function(v) S.jump = v end)
 toggle(mv, "Infinite Jump", function(v) S.infJump = v end)
 local ab = listCard(pPlayer, "Abilities")
-toggle(ab, "Noclip", function(v) S.noclip = v end)
-toggle(ab, "Fly", function(v) S.fly = v end)
+HubAPI.noclip = toggle(ab, "Noclip", function(v) S.noclip = v end)
+HubAPI.fly = toggle(ab, "Fly", function(v) S.fly = v end)
 slider(ab, "Fly Speed", 20, 200, S.flySpeed, function(v) S.flySpeed = v end)
 
 ---------------------------------------------------------------- VISUALS PAGE
@@ -999,6 +1206,8 @@ RunService.RenderStepped:Connect(function()
 end)
 
 ---------------------------------------------------------------- SKINS (ported from BONA Skin Changer, wrapped in do-block to save locals)
+local ExecHub = {}    -- the Executor fills this in (editor text, run, show) for the AI tab
+local PopupHub = {}   -- the Executor fills in PopupHub.show so other tabs can use the animated popup
 local function BONA_initSkins()
 	local InsertService = game:GetService("InsertService")
 
@@ -2635,9 +2844,9 @@ local function BONA_initExecutor()
 	local modeRow = new("Frame", {Size = UDim2.new(1, -6, 0, 34), BackgroundTransparency = 1}, pExec)
 	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, modeRow)
 	local modeBtns = {}
-	for _, m in ipairs({{"EX", "EX  Executor", TAB_ICON_IMAGES.Executor}, {"SSPY", "SSPY  SimpleSpy", ICON_RADAR}}) do
+	for _, m in ipairs({{"EX", "EX  Executor", TAB_ICON_IMAGES.Executor}, {"SSPY", "SSPY  Spy", ICON_RADAR}, {"LIB", "LIB  Scripts", "114334671982047"}}) do
 		local b = new("TextButton", {Text = m[2], Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
-			BackgroundColor3 = INK, BackgroundTransparency = 0.25, AutoButtonColor = false, Size = UDim2.new(0.5, -4, 1, 0)}, modeRow)
+			BackgroundColor3 = INK, BackgroundTransparency = 0.25, AutoButtonColor = false, Size = UDim2.new(1 / 3, -6, 1, 0)}, modeRow)
 		corner(b, 10); stroke(b, 0.55, BLUE)
 		if m[3] then
 			new("ImageLabel", {Image = "rbxassetid://" .. m[3], BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -2877,6 +3086,11 @@ local function BONA_initExecutor()
 		end)
 	end
 
+	PopupHub.show = popup
+	ExecHub.getCode = function() return box.Text end
+	ExecHub.setCode = function(t) snapshot() box.Text = t end
+	ExecHub.run = runSource
+	ExecHub.show = function() setMode("EX") selectTab("Executor") end
 	local function runCode() runSource(box.Text) end
 
 	btnRow({
@@ -3650,10 +3864,112 @@ local function BONA_initExecutor()
 		{"Shutdown", stopSpy},
 	})
 
+	---------------------------------------------------------------- LIB (Script Library: save your own scripts by name, run them any time)
+	local HttpService = game:GetService("HttpService")
+	local LIB_FILE = "BONA_ScriptLibrary.json"
+	local libScripts = {}
+	local function libSave()
+		local ok1, json = pcall(function() return HttpService:JSONEncode(libScripts) end)
+		if not ok1 then return end
+		pcall(function() shared.BONA_ScriptLibrary = json end)
+		if writefile then pcall(writefile, LIB_FILE, json) end
+	end
+	do
+		local json
+		if readfile and isfile then
+			local ok1, r = pcall(function() if isfile(LIB_FILE) then return readfile(LIB_FILE) end end)
+			if ok1 and type(r) == "string" and r ~= "" then json = r end
+		end
+		if not json then
+			local ok1, r = pcall(function() return shared.BONA_ScriptLibrary end)
+			if ok1 and type(r) == "string" then json = r end
+		end
+		if json then
+			local ok1, data = pcall(function() return HttpService:JSONDecode(json) end)
+			if ok1 and type(data) == "table" then
+				for _, e in ipairs(data) do
+					if type(e) == "table" and type(e.name) == "string" and type(e.code) == "string" then
+						table.insert(libScripts, {name = e.name, code = e.code})
+					end
+				end
+			end
+		end
+		if #libScripts == 0 then
+			table.insert(libScripts, {name = "Free Gamepass",
+				code = "-- Free Gamepass\n-- paste your own script here, then tap Save script\nprint(\"Free Gamepass ready\")\n"})
+		end
+	end
+
+	local libCard = listCard(pExec, "LIB  -  Script Library")
+	new("TextLabel", {Size = UDim2.new(1, 0, 0, 14), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = MUTED, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Text = "Save scripts under a name, then Run them any time. Edit opens a script in the EX editor. Saved to a file when your executor allows it."}, libCard)
+	local nameBox = new("TextBox", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = INK, BackgroundTransparency = 0.3, BorderSizePixel = 0,
+		TextColor3 = WHITE, PlaceholderText = "script name", PlaceholderColor3 = MUTED, Font = Enum.Font.GothamMedium, TextSize = 12,
+		ClearTextOnFocus = false, Text = "Free Gamepass", TextXAlignment = Enum.TextXAlignment.Left}, libCard)
+	corner(nameBox, 10); stroke(nameBox, 0.7, BLUE)
+	new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}, nameBox)
+
+	local libList
+	local renderLib
+	rowIn(libCard, {
+		{"Save script  (from the EX editor)", function()
+			local name = nameBox.Text:match("^%s*(.-)%s*$")
+			if name == "" then name = "Untitled" end
+			local found = false
+			for _, e in ipairs(libScripts) do
+				if e.name == name then e.code = box.Text found = true break end
+			end
+			if not found then table.insert(libScripts, {name = name, code = box.Text}) end
+			libSave()
+			renderLib()
+			popup(true, "Saved")
+		end, accent = true},
+	})
+	libList = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1}, libCard)
+	new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, libList)
+
+	renderLib = function()
+		for _, c in ipairs(libList:GetChildren()) do
+			if c:IsA("Frame") then c:Destroy() end
+		end
+		for i, e in ipairs(libScripts) do
+			local r = new("Frame", {LayoutOrder = i, Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = WHITE,
+				BackgroundTransparency = 0.93, BorderSizePixel = 0}, libList)
+			corner(r, 10)
+			txt(r, e.name, UDim2.new(0, 12, 0, 0), UDim2.new(1, -168, 1, 0), {font = Enum.Font.GothamMedium, size = 12})
+			local function mini(text, x, color, cb)
+				local b = new("TextButton", {Text = text, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = WHITE,
+					BackgroundColor3 = color, BackgroundTransparency = 0.25, AutoButtonColor = false, AnchorPoint = Vector2.new(1, 0.5),
+					Position = UDim2.new(1, x, 0.5, 0), Size = UDim2.new(0, 46, 0, 24)}, r)
+				corner(b, 8)
+				b.Activated:Connect(cb)
+			end
+			mini("Del", -6, Color3.fromRGB(190, 60, 80), function()
+				table.remove(libScripts, i)
+				libSave()
+				renderLib()
+			end)
+			mini("Edit", -58, BLUE2, function()
+				snapshot()
+				box.Text = e.code
+				nameBox.Text = e.name
+				setMode("EX")
+				setStatus("Opened: " .. e.name, GREEN)
+			end)
+			mini("Run", -110, Color3.fromRGB(40, 150, 110), function()
+				task.spawn(runSource, e.code)
+			end)
+		end
+	end
+	renderLib()
+
 	setMode = function(m)
 		exCard.Visible = (m == "EX")
 		helpCard.Visible = (m == "EX")
 		bspyCard.Visible = (m == "SSPY")
+		libCard.Visible = (m == "LIB")
 		spyCard.Visible = (m == "SSPY")
 		for key, b in pairs(modeBtns) do
 			b.BackgroundColor3 = (key == m) and BLUE2 or INK
@@ -3666,13 +3982,1159 @@ do
 	if not ok then warn("[BONA] Executor failed to load: " .. tostring(err)) end
 end
 
+local function BONA_initExecutorTest()
+	local PURPLE, DIM, REDC = Color3.fromRGB(165, 140, 255), Color3.fromRGB(46, 50, 66), Color3.fromRGB(255, 90, 100)
+	local NEVER = math.random() > 2       -- always false, but the compiler can't know (keeps constants in the test functions)
+	local TEST_VERSION = "1.0"
+
+	local pT = addTab("Executor Test")
+
+	---------------------------------------------------------------- result card (like the picture)
+	local card = baseCard(pT, UDim2.new(1, -6, 0, 296))
+	local CX = 65
+	local ringBox = new("Frame", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 14), Size = UDim2.new(0, 130, 0, 130),
+		BackgroundTransparency = 1}, card)
+	local segs = {}
+	for i = 0, 71 do
+		local a = math.rad(-90 + i * 5)
+		segs[i + 1] = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = DIM,
+			Size = UDim2.new(0, 4, 0, 13), Rotation = -90 + i * 5 + 90,
+			Position = UDim2.new(0, CX + 54 * math.cos(a), 0, CX + 54 * math.sin(a))}, ringBox)
+		corner(segs[i + 1], 2)
+	end
+	local percentLbl = txt(ringBox, "0%", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0), {font = Enum.Font.GothamBold, size = 28, align = Enum.TextXAlignment.Center})
+
+	local countLbl = new("TextLabel", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 150), Size = UDim2.new(0, 240, 0, 38),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 30, TextColor3 = WHITE, RichText = true,
+		Text = '<b>0</b> <font size="20" color="rgb(150,150,165)">/ 0</font>'}, card)
+	local failLbl = new("TextLabel", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 190), Size = UDim2.new(0, 240, 0, 18),
+		BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = MUTED, Text = "Press Run Test"}, card)
+
+	local function infoRow(y, iconId, name, value)
+		new("ImageLabel", {Image = "rbxassetid://" .. iconId, ImageColor3 = MUTED, BackgroundTransparency = 1, BorderSizePixel = 0,
+			ScaleType = Enum.ScaleType.Fit, Position = UDim2.new(0, 26, 0, y + 2), Size = UDim2.new(0, 14, 0, 14)}, card)
+		txt(card, name, UDim2.new(0, 48, 0, y), UDim2.new(0.5, -48, 0, 18), {color = MUTED, size = 12})
+		local v = txt(card, value, UDim2.new(0.5, 0, 0, y), UDim2.new(0.5, -26, 0, 18), {font = Enum.Font.GothamBold, size = 12, align = Enum.TextXAlignment.Right})
+		return v
+	end
+	local timeLbl = infoRow(218, "121808839832144", "Time Taken (seconds)", "0.00")
+	infoRow(240, "80758916183665", "Test Version", TEST_VERSION)
+	local execName = "Unknown"
+	if identifyexecutor then
+		local ok1, n = pcall(identifyexecutor)
+		if ok1 and n then execName = tostring(n) end
+	end
+	infoRow(262, "72664649203050", "Executor", execName)
+
+	---------------------------------------------------------------- the tests
+	local tests = {}
+	local function T(name, fn, alias) tests[#tests + 1] = {name = name, fn = fn, alias = alias} end
+
+	local function look(root, path)
+		local v = root
+		for part in string.gmatch(path, "[^.]+") do
+			if v == nil then return nil end
+			local ok1, nv = pcall(function() return v[part] end)
+			if not ok1 then return nil end
+			v = nv
+		end
+		return v
+	end
+	local function resolve(path)
+		local v = look(getfenv(0), path)
+		if v == nil and getgenv then
+			local ok1, env = pcall(getgenv)
+			if ok1 and env then v = look(env, path) end
+		end
+		return v
+	end
+
+	local lpChar = function() return lp.Character end
+
+	-- closures
+	T("checkcaller", function() assert(checkcaller(), "main scope should return true") end)
+	T("clonefunction", function()
+		local function f() return "success" end
+		local c = clonefunction(f)
+		assert(f() == c(), "the clone should return the same value")
+		assert(f ~= c, "the clone should not equal the original")
+	end)
+	T("cloneref", function()
+		local part = Instance.new("Part")
+		local clone = cloneref(part)
+		assert(part ~= clone, "the clone should not equal the original")
+		clone.Name = "Test"
+		assert(part.Name == "Test", "the clone should update the original")
+	end)
+	T("compareinstances", function()
+		local part = Instance.new("Part")
+		local clone = cloneref(part)
+		assert(part ~= clone, "the clone should not equal the original")
+		assert(compareinstances(part, clone), "should be equal when using compareinstances")
+	end)
+	T("hookfunction", function()
+		local function f() return true end
+		local ref = hookfunction(f, function() return false end)
+		assert(f() == false, "the hooked function should return false")
+		assert(ref() == true, "the original should return true")
+		assert(f ~= ref, "the original should not be the same as the reference")
+	end, {"replaceclosure"})
+	T("iscclosure", function()
+		assert(iscclosure(print) == true, "print should be a C closure")
+		assert(iscclosure(function() end) == false, "an executor function should not be a C closure")
+	end)
+	T("islclosure", function()
+		assert(islclosure(print) == false, "print should not be a Lua closure")
+		assert(islclosure(function() end) == true, "an executor function should be a Lua closure")
+	end)
+	T("isexecutorclosure", function()
+		assert(isexecutorclosure(isexecutorclosure) == true, "should be true for an executor global")
+		assert(isexecutorclosure(newcclosure(function() end)) == true, "should be true for an executor C closure")
+		assert(isexecutorclosure(function() end) == true, "should be true for an executor Luau closure")
+		assert(isexecutorclosure(print) == false, "should be false for a Roblox global")
+	end, {"checkclosure", "isourclosure"})
+	T("loadstring", function()
+		assert(assert(loadstring("return ... + 1"))(1) == 2, "failed to do simple math")
+		assert(type(select(2, loadstring("f"))) == "string", "should return an error string for a compile error")
+	end)
+	T("newcclosure", function()
+		local function f() return true end
+		local c = newcclosure(f)
+		assert(f() == c(), "the new C closure should return the same value")
+		assert(f ~= c, "the new C closure should not be the same as the original")
+		assert(iscclosure(c), "the new C closure should be a C closure")
+	end)
+	T("getcallingscript")
+	T("getscriptclosure", nil, {"getscriptfunction"})
+
+	-- cache
+	T("cache.invalidate", function()
+		local container = Instance.new("Folder")
+		local part = Instance.new("Part", container)
+		cache.invalidate(container:FindFirstChild("Part"))
+		assert(part ~= container:FindFirstChild("Part"), "the reference could not be invalidated")
+	end)
+	T("cache.iscached", function()
+		local part = Instance.new("Part")
+		assert(cache.iscached(part), "the part should be cached")
+		cache.invalidate(part)
+		assert(not cache.iscached(part), "the part should not be cached")
+	end)
+	T("cache.replace", function()
+		local part = Instance.new("Part")
+		local fire = Instance.new("Fire")
+		cache.replace(part, fire)
+		assert(part ~= fire, "the part was not replaced with the fire")
+	end)
+
+	-- crypt
+	T("crypt.base64encode", function() assert(crypt.base64encode("test") == "dGVzdA==", "base64 encoding failed") end,
+		{"crypt.base64.encode", "crypt.base64_encode", "base64.encode", "base64_encode"})
+	T("crypt.base64decode", function() assert(crypt.base64decode("dGVzdA==") == "test", "base64 decoding failed") end,
+		{"crypt.base64.decode", "crypt.base64_decode", "base64.decode", "base64_decode"})
+	T("crypt.encrypt", function()
+		local key = crypt.generatekey()
+		local encrypted, iv = crypt.encrypt("test", key, nil, "CBC")
+		assert(iv, "should return an IV")
+		assert(crypt.decrypt(encrypted, key, iv, "CBC") == "test", "failed to decrypt the encrypted data")
+	end)
+	T("crypt.decrypt", function()
+		local key, iv = crypt.generatekey(), crypt.generatekey()
+		local encrypted = crypt.encrypt("test", key, iv, "CBC")
+		assert(crypt.decrypt(encrypted, key, iv, "CBC") == "test", "failed to decrypt the encrypted data")
+	end)
+	T("crypt.generatebytes", function()
+		local size = math.random(10, 100)
+		local bytes = crypt.generatebytes(size)
+		assert(#crypt.base64decode(bytes) == size, "the decoded result should be " .. size .. " bytes long")
+	end)
+	T("crypt.generatekey", function()
+		assert(#crypt.base64decode(crypt.generatekey()) == 32, "the key should be 32 bytes long when decoded")
+	end)
+	T("crypt.hash", function()
+		for _, algorithm in ipairs({"sha1", "sha384", "sha512", "md5", "sha256", "sha3-224", "sha3-256", "sha3-512"}) do
+			assert(crypt.hash("test", algorithm), "crypt.hash should return a hash for " .. algorithm)
+		end
+	end)
+
+	-- debug
+	T("debug.getconstant", function()
+		local function f() if NEVER then print("Hello, world!") end end
+		assert(debug.getconstant(f, 1) == "print", "the first constant must be print")
+		assert(debug.getconstant(f, 2) == nil, "the second constant must be nil")
+		assert(debug.getconstant(f, 3) == "Hello, world!", "the third constant must be 'Hello, world!'")
+	end)
+	T("debug.getconstants", function()
+		local function f()
+			local num = 5000 .. 50000
+			if NEVER then print("Hello, world!", num, warn) end
+		end
+		local c = debug.getconstants(f)
+		assert(c[1] == 50000, "the first constant must be 50000")
+		assert(c[2] == "print", "the second constant must be print")
+		assert(c[3] == nil, "the third constant must be nil")
+		assert(c[4] == "Hello, world!", "the fourth constant must be 'Hello, world!'")
+		assert(c[5] == "warn", "the fifth constant must be warn")
+	end)
+	T("debug.getinfo", function()
+		local types = {source = "string", short_src = "string", func = "function", what = "string", currentline = "number",
+			name = "string", nups = "number", numparams = "number", is_vararg = "number"}
+		local function f(...) if NEVER then print(...) end end
+		local info = debug.getinfo(f)
+		for k, v in pairs(types) do
+			assert(info[k] ~= nil, "missing the '" .. k .. "' field")
+			assert(type(info[k]) == v, k .. " should be a " .. v .. " (got " .. type(info[k]) .. ")")
+		end
+	end)
+	T("debug.getproto", function()
+		local function f() local function proto() return true end end
+		local proto = debug.getproto(f, 1, true)[1]
+		assert(proto, "failed to get the inner function")
+		assert(proto() == true, "the inner function did not return anything")
+	end)
+	T("debug.getprotos", function()
+		local function f()
+			local function _1() return true end
+			local function _2() return true end
+			local function _3() return true end
+		end
+		for i in ipairs(debug.getprotos(f)) do
+			assert(debug.getproto(f, i, true)[1](), "failed to get inner function " .. i)
+		end
+	end)
+	T("debug.getstack", function()
+		local _ = "a" .. "b"
+		assert(debug.getstack(1, 1) == "ab", "the first item in the stack should be 'ab'")
+		assert(debug.getstack(1)[1] == "ab", "the first item in the stack table should be 'ab'")
+	end)
+	T("debug.getupvalue", function()
+		local upvalue = function() end
+		local function f() if NEVER then print(upvalue) end end
+		assert(debug.getupvalue(f, 1) == upvalue, "unexpected value returned from debug.getupvalue")
+	end)
+	T("debug.getupvalues", function()
+		local upvalue = function() end
+		local function f() if NEVER then print(upvalue) end end
+		assert(debug.getupvalues(f)[1] == upvalue, "unexpected value returned from debug.getupvalues")
+	end)
+	T("debug.setconstant", function()
+		local function f() return "fail" end
+		debug.setconstant(f, 1, "success")
+		assert(f() == "success", "debug.setconstant did not set the first constant")
+	end)
+	T("debug.setstack", function()
+		local function f() return "fail", debug.setstack(1, 1, "success") end
+		assert(f() == "success", "debug.setstack did not set the first stack item")
+	end)
+	T("debug.setupvalue", function()
+		local function upvalue() return "fail" end
+		local function f() return upvalue() end
+		debug.setupvalue(f, 1, function() return "success" end)
+		assert(f() == "success", "debug.setupvalue did not set the first upvalue")
+	end)
+
+	-- filesystem (works inside a ".tests" folder that is created before and deleted after)
+	T("readfile", function()
+		writefile(".tests/readfile.txt", "success")
+		assert(readfile(".tests/readfile.txt") == "success", "did not return the contents of the file")
+	end)
+	T("listfiles", function()
+		makefolder(".tests/listfiles")
+		writefile(".tests/listfiles/test_1.txt", "success")
+		writefile(".tests/listfiles/test_2.txt", "success")
+		local files = listfiles(".tests/listfiles")
+		assert(#files == 2, "did not return the correct number of files")
+		assert(isfile(files[1]), "did not return a file path")
+		assert(readfile(files[1]) == "success", "did not return the correct files")
+	end)
+	T("writefile", function()
+		writefile(".tests/writefile.txt", "success")
+		assert(readfile(".tests/writefile.txt") == "success", "did not write the file")
+	end)
+	T("makefolder", function()
+		makefolder(".tests/makefolder")
+		assert(isfolder(".tests/makefolder"), "did not create the folder")
+	end)
+	T("appendfile", function()
+		writefile(".tests/appendfile.txt", "su")
+		appendfile(".tests/appendfile.txt", "cce")
+		appendfile(".tests/appendfile.txt", "ss")
+		assert(readfile(".tests/appendfile.txt") == "success", "did not append the file")
+	end)
+	T("isfile", function()
+		writefile(".tests/isfile.txt", "success")
+		assert(isfile(".tests/isfile.txt") == true, "did not return true for a file")
+		assert(isfile(".tests") == false, "did not return false for a folder")
+		assert(isfile(".tests/doesnotexist.exe") == false, "did not return false for a missing path")
+	end)
+	T("isfolder", function()
+		assert(isfolder(".tests") == true, "did not return true for a folder")
+		assert(isfolder(".tests/doesnotexist.exe") == false, "did not return false for a missing path")
+	end)
+	T("delfolder", function()
+		makefolder(".tests/delfolder")
+		delfolder(".tests/delfolder")
+		assert(isfolder(".tests/delfolder") == false, "failed to delete the folder")
+	end)
+	T("delfile", function()
+		writefile(".tests/delfile.txt", "Hello, world!")
+		delfile(".tests/delfile.txt")
+		assert(isfile(".tests/delfile.txt") == false, "failed to delete the file")
+	end)
+	T("loadfile", function()
+		writefile(".tests/loadfile.txt", "return ... + 1")
+		assert(assert(loadfile(".tests/loadfile.txt"))(1) == 2, "failed to load a file with arguments")
+		writefile(".tests/loadfile.txt", "f")
+		local callback, err = loadfile(".tests/loadfile.txt")
+		assert(err and not callback, "did not return an error message for a compiler error")
+	end)
+	T("dofile")
+
+	-- input
+	T("isrbxactive", function() assert(type(isrbxactive()) == "boolean", "did not return a boolean") end, {"isgameactive"})
+	for _, n in ipairs({"mouse1click", "mouse1press", "mouse1release", "mouse2click", "mouse2press", "mouse2release",
+		"mousemoveabs", "mousemoverel", "mousescroll"}) do
+		T(n)
+	end
+
+	-- instances
+	T("fireclickdetector", function()
+		local detector = Instance.new("ClickDetector")
+		fireclickdetector(detector, 50, "MouseHoverEnter")
+	end)
+	T("getcallbackvalue", function()
+		local bindable = Instance.new("BindableFunction")
+		local function f() end
+		bindable.OnInvoke = f
+		assert(getcallbackvalue(bindable, "OnInvoke") == f, "did not return the correct value")
+	end)
+	T("getconnections", function()
+		local types = {Enabled = "boolean", ForeignState = "boolean", LuaConnection = "boolean", Function = "function",
+			Thread = "thread", Fire = "function", Defer = "function", Disconnect = "function", Disable = "function", Enable = "function"}
+		local bindable = Instance.new("BindableEvent")
+		bindable.Event:Connect(function() end)
+		local c = getconnections(bindable.Event)[1]
+		for k, v in pairs(types) do
+			assert(c[k] ~= nil, "missing the '" .. k .. "' field")
+			assert(type(c[k]) == v, k .. " should be a " .. v .. " (got " .. type(c[k]) .. ")")
+		end
+	end)
+	T("getcustomasset", function()
+		writefile(".tests/getcustomasset.txt", "success")
+		local id = getcustomasset(".tests/getcustomasset.txt")
+		assert(type(id) == "string" and #id > 0, "did not return a string")
+		assert(string.match(id, "rbxasset://") == "rbxasset://", "did not return an rbxasset url")
+	end)
+	T("gethiddenproperty", function()
+		local fire = Instance.new("Fire")
+		local property, isHidden = gethiddenproperty(fire, "size_xml")
+		assert(property == 5, "did not return the correct value")
+		assert(isHidden == true, "did not return whether the property was hidden")
+	end)
+	T("sethiddenproperty", function()
+		local fire = Instance.new("Fire")
+		assert(sethiddenproperty(fire, "size_xml", 10), "did not return true for the hidden property")
+		assert(gethiddenproperty(fire, "size_xml") == 10, "did not set the hidden property")
+	end)
+	T("gethui", function() assert(typeof(gethui()) == "Instance", "did not return an Instance") end)
+	T("getinstances", function() assert(getinstances()[1]:IsA("Instance"), "the first value is not an Instance") end)
+	T("getnilinstances", function()
+		local list = getnilinstances()
+		assert(list[1]:IsA("Instance"), "the first value is not an Instance")
+		assert(list[1].Parent == nil, "the first value is not parented to nil")
+	end)
+	T("isscriptable", function()
+		local fire = Instance.new("Fire")
+		assert(isscriptable(fire, "size_xml") == false, "should be false for a non-scriptable property")
+		assert(isscriptable(fire, "Size") == true, "should be true for a scriptable property")
+	end)
+	T("setscriptable", function()
+		local fire = Instance.new("Fire")
+		assert(setscriptable(fire, "size_xml", true) == false, "should return false for a non-scriptable property")
+		assert(isscriptable(fire, "size_xml") == true, "did not set the scriptable property")
+	end)
+	T("setrbxclipboard")
+
+	-- metatable
+	T("getrawmetatable", function()
+		local mt = {__metatable = "Locked!"}
+		assert(getrawmetatable(setmetatable({}, mt)) == mt, "did not return the metatable")
+	end)
+	T("hookmetamethod", function()
+		local object = setmetatable({}, {__index = newcclosure(function() return false end), __metatable = "Locked!"})
+		local ref = hookmetamethod(object, "__index", function() return true end)
+		assert(object.test == true, "failed to hook a metamethod and change the return value")
+		assert(ref() == false, "did not return the original function")
+	end)
+	T("getnamecallmethod")
+	T("isreadonly", function()
+		local object = {}
+		table.freeze(object)
+		assert(isreadonly(object), "did not return true for a read-only table")
+	end)
+	T("setrawmetatable", function()
+		local object = setmetatable({}, {__index = function() return false end, __metatable = "Locked!"})
+		setrawmetatable(object, {__index = function() return true end})
+		assert(object.test == true, "failed to change the metatable")
+	end)
+	T("setreadonly", function()
+		local object = {success = false}
+		table.freeze(object)
+		setreadonly(object, false)
+		object.success = true
+		assert(object.success, "did not allow the table to be modified")
+	end)
+
+	-- misc
+	T("identifyexecutor", function() assert(type((identifyexecutor())) == "string", "did not return a string for the name") end, {"getexecutorname"})
+	T("lz4compress", function()
+		local raw = "Hello, world!"
+		local c = lz4compress(raw)
+		assert(type(c) == "string", "compression did not return a string")
+		assert(lz4decompress(c, #raw) == raw, "decompression did not return the original string")
+	end)
+	T("lz4decompress", function()
+		local raw = "Hello, world!"
+		assert(lz4decompress(lz4compress(raw), #raw) == raw, "decompression did not return the original string")
+	end)
+	T("messagebox")
+	T("queue_on_teleport", nil, {"queueonteleport"})
+	T("request", nil, {"http.request", "http_request"})
+	T("setclipboard", nil, {"toclipboard"})
+	T("setfpscap")
+
+	-- scripts
+	T("getgc", function()
+		local gc = getgc()
+		assert(type(gc) == "table" and #gc > 0, "did not return a table with any values")
+	end)
+	T("getgenv", function()
+		getgenv().__BONA_TEST_GLOBAL = true
+		assert(__BONA_TEST_GLOBAL, "failed to set a global variable")
+		getgenv().__BONA_TEST_GLOBAL = nil
+	end)
+	T("getloadedmodules", function()
+		local m = getloadedmodules()
+		assert(type(m) == "table" and #m > 0, "did not return a table with any values")
+		assert(m[1]:IsA("ModuleScript"), "the first value is not a ModuleScript")
+	end)
+	T("getrenv", function() assert(_G ~= getrenv()._G, "_G in the executor is identical to _G in the game") end)
+	T("getrunningscripts", function()
+		local s = getrunningscripts()
+		assert(type(s) == "table" and #s > 0, "did not return a table with any values")
+		assert(s[1]:IsA("ModuleScript") or s[1]:IsA("LocalScript"), "the first value is not a script")
+	end)
+	T("getscriptbytecode", function()
+		local c = lpChar()
+		local animate = c and c:FindFirstChild("Animate")
+		if animate then assert(type(getscriptbytecode(animate)) == "string", "did not return a string") end
+	end, {"dumpstring"})
+	T("getscripthash")
+	T("getscripts", function()
+		local s = getscripts()
+		assert(type(s) == "table" and #s > 0, "did not return a table with any values")
+	end)
+	T("getsenv", function()
+		local c = lpChar()
+		local animate = c and c:FindFirstChild("Animate")
+		if animate then
+			local env = getsenv(animate)
+			assert(type(env) == "table" and env.script == animate, "the script global is not the Animate script")
+		end
+	end)
+	T("getthreadidentity", function() assert(type(getthreadidentity()) == "number", "did not return a number") end, {"getidentity", "getthreadcontext"})
+	T("setthreadidentity", function()
+		setthreadidentity(3)
+		assert(getthreadidentity() == 3, "did not set the thread identity")
+	end, {"setidentity", "setthreadcontext"})
+
+	-- drawing + websocket
+	T("Drawing")
+	T("Drawing.new", function()
+		local d = Drawing.new("Square")
+		d.Visible = false
+		assert(pcall(function() d:Destroy() end), "Drawing:Destroy() should not throw an error")
+	end)
+	T("Drawing.Fonts", function()
+		assert(Drawing.Fonts.UI == 0 and Drawing.Fonts.System == 1 and Drawing.Fonts.Plex == 2 and Drawing.Fonts.Monospace == 3, "wrong font ids")
+	end)
+	T("isrenderobj", function()
+		local d = Drawing.new("Image")
+		d.Visible = true
+		assert(isrenderobj(d) == true, "did not return true for an Image")
+		assert(isrenderobj(newproxy()) == false, "did not return false for a blank userdata")
+	end)
+	T("getrenderproperty", function()
+		local d = Drawing.new("Image")
+		d.Visible = true
+		assert(type(getrenderproperty(d, "Visible")) == "boolean", "did not return a boolean for Image.Visible")
+	end)
+	T("setrenderproperty", function()
+		local d = Drawing.new("Square")
+		d.Visible = true
+		setrenderproperty(d, "Visible", false)
+		assert(d.Visible == false, "did not set Square.Visible")
+	end)
+	T("cleardrawcache", function() cleardrawcache() end)
+	T("WebSocket")
+	T("WebSocket.connect")
+
+	local TOTAL = #tests
+
+	-- returns true, or false + the reason
+	local function runTest(t)
+		local main = resolve(t.name)
+		if main == nil then
+			for _, a in ipairs(t.alias or {}) do
+				if resolve(a) ~= nil then return true end      -- only exists under another name
+			end
+			return false, "missing"
+		end
+		if type(main) ~= "function" and type(main) ~= "table" and typeof(main) ~= "userdata" then
+			return false, "unexpected type: " .. typeof(main)
+		end
+		if t.fn then
+			local ok1, err = pcall(t.fn)
+			if not ok1 then return false, tostring(err) end
+		end
+		return true
+	end
+
+	---------------------------------------------------------------- buttons + failed list
+	local runBtn, copyBtn
+	local function btn(text, accent, x, w)
+		local b = new("TextButton", {Text = text, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE, AutoButtonColor = false,
+			BackgroundColor3 = accent and BLUE2 or WHITE, BackgroundTransparency = accent and 0.15 or 0.9,
+			Position = UDim2.new(x, 0, 0, 0), Size = UDim2.new(w, -4, 1, 0)}, nil)
+		corner(b, 10); stroke(b, 0.75, accent and BLUE or WHITE)
+		return b
+	end
+	local btnRow2 = new("Frame", {Size = UDim2.new(1, -6, 0, 36), BackgroundTransparency = 1}, pT)
+	runBtn = btn("Run Test", true, 0, 0.6)
+	runBtn.Parent = btnRow2
+	copyBtn = btn("Copy report", false, 0.6, 0.4)
+	copyBtn.Position = UDim2.new(0.6, 4, 0, 0)
+	copyBtn.Parent = btnRow2
+
+	local failCard = listCard(pT, "Failed tests")
+	failCard.Visible = false
+	local failRows = {}
+	local lastReport = ""
+
+	local function setRing(pass)
+		local lit = math.floor(pass / math.max(TOTAL, 1) * 72 + 0.5)
+		for i, f in ipairs(segs) do f.BackgroundColor3 = (i <= lit) and PURPLE or DIM end
+	end
+	local function setCounts(pass, failed)
+		percentLbl.Text = math.floor(pass / math.max(TOTAL, 1) * 100 + 0.5) .. "%"
+		countLbl.Text = string.format('<b>%d</b> <font size="20" color="rgb(150,150,165)">/ %d</font>', pass, TOTAL)
+		failLbl.Text = failed .. " tests failed"
+		failLbl.TextColor3 = (failed > 0) and REDC or Color3.fromRGB(110, 220, 150)
+		setRing(pass)
+	end
+	setCounts(0, 0)
+	failLbl.Text = "Press Run Test"
+	failLbl.TextColor3 = MUTED
+
+	local running = false
+	local function runAll()
+		if running then return end
+		running = true
+		runBtn.Text = "Running..."
+		for _, r in ipairs(failRows) do r:Destroy() end
+		failRows = {}
+		failCard.Visible = false
+
+		local fsReady = isfolder and makefolder and delfolder
+		if fsReady then
+			pcall(function()
+				if isfolder(".tests") then delfolder(".tests") end
+				makefolder(".tests")
+			end)
+		end
+
+		local pass, failed, list = 0, 0, {}
+		local t0 = os.clock()
+		for i, t in ipairs(tests) do
+			local okRun, ok1, why = pcall(runTest, t)
+			if not okRun then ok1, why = false, tostring(ok1) end
+			if ok1 then
+				pass += 1
+			else
+				failed += 1
+				list[#list + 1] = {t.name, why}
+			end
+			setCounts(pass, failed)
+			timeLbl.Text = string.format("%.2f", os.clock() - t0)
+			if i % 2 == 0 then task.wait() end
+		end
+		if fsReady then pcall(function() delfolder(".tests") end) end
+
+		local elapsed = os.clock() - t0
+		timeLbl.Text = string.format("%.2f", elapsed)
+		local lines = {string.format("BONA Executor Test %s | %s | %d / %d (%d%%) | %.2fs", TEST_VERSION, execName, pass, TOTAL,
+			math.floor(pass / math.max(TOTAL, 1) * 100 + 0.5), elapsed)}
+		for _, f in ipairs(list) do
+			lines[#lines + 1] = "FAIL " .. f[1] .. ": " .. f[2]
+			local l = new("TextLabel", {Size = UDim2.new(1, 0, 0, 14), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+				Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = REDC, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Top, Text = f[1] .. "  -  " .. f[2]}, failCard)
+			failRows[#failRows + 1] = l
+		end
+		failCard.Visible = (#list > 0)
+		lastReport = table.concat(lines, "\n")
+		runBtn.Text = "Run Test"
+		running = false
+		if PopupHub.show then
+			PopupHub.show(failed == 0, failed == 0 and "All passed" or (failed .. " failed"))
+		end
+	end
+
+	runBtn.Activated:Connect(function() task.spawn(runAll) end)
+	copyBtn.Activated:Connect(function()
+		local fn = setclipboard or toclipboard or set_clipboard or write_clipboard
+		if lastReport == "" then failLbl.Text = "Run the test first" return end
+		if fn then
+			pcall(fn, lastReport)
+			if PopupHub.show then PopupHub.show(true, "Copied") end
+		else
+			failLbl.Text = "Clipboard is not available here"
+		end
+	end)
+end
+do
+	local ok, err = pcall(BONA_initExecutorTest)
+	if not ok then warn("[BONA] Executor Test failed to load: " .. tostring(err)) end
+end
+
+local function BONA_initAI()
+	local HttpService = game:GetService("HttpService")
+	local GREENC, REDC = Color3.fromRGB(120, 230, 165), Color3.fromRGB(255, 120, 130)
+	local CFG_FILE = "BONA_Claude.json"
+	local cfg = {key = "", model = "claude-sonnet-5-5", allowRun = false}
+
+	pcall(function()
+		if readfile and isfile and isfile(CFG_FILE) then
+			local d = HttpService:JSONDecode(readfile(CFG_FILE))
+			if type(d) == "table" then
+				cfg.key = tostring(d.key or "")
+				cfg.model = tostring(d.model or cfg.model)
+			end
+		end
+	end)
+	local function saveCfg()
+		if writefile then pcall(writefile, CFG_FILE, HttpService:JSONEncode({key = cfg.key, model = cfg.model})) end
+	end
+	local function toast(ok, msg)
+		if PopupHub.show then PopupHub.show(ok, msg) end
+	end
+
+	local pAI = addTab("AI")
+
+	---------------------------------------------------------------- mode switch: Claude AI | Claude Code
+	local setMode
+	local modeRow = new("Frame", {Size = UDim2.new(1, -6, 0, 34), BackgroundTransparency = 1}, pAI)
+	new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8)}, modeRow)
+	local modeBtns = {}
+	for _, m in ipairs({{"CHAT", "Claude AI", "83881670383280"}, {"CODE", "Claude Code", "130150477351734"}}) do
+		local b = new("TextButton", {Text = m[2], Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE, BackgroundColor3 = INK,
+			BackgroundTransparency = 0.25, AutoButtonColor = false, Size = UDim2.new(0.5, -4, 1, 0)}, modeRow)
+		corner(b, 10); stroke(b, 0.55, BLUE)
+		new("ImageLabel", {Image = "rbxassetid://" .. m[3], ImageColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0,
+			ScaleType = Enum.ScaleType.Fit, Position = UDim2.new(0, 14, 0.5, -8), Size = UDim2.new(0, 16, 0, 16)}, b)
+		b.Activated:Connect(function() setMode(m[1]) end)
+		modeBtns[m[1]] = b
+	end
+
+	---------------------------------------------------------------- settings (API key, model, permission)
+	local setCard = listCard(pAI, "Claude  -  API key")
+	local function note(parent, text)
+		return new("TextLabel", {Size = UDim2.new(1, 0, 0, 14), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+			Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = MUTED, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top, Text = text}, parent)
+	end
+	note(setCard, "Paste your own API key from console.anthropic.com. It is saved only on this device (BONA_Claude.json). Claude always answers in English.")
+	local function box(parent, placeholder, text)
+		local b = new("TextBox", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = INK, BackgroundTransparency = 0.3, BorderSizePixel = 0,
+			TextColor3 = WHITE, PlaceholderText = placeholder, PlaceholderColor3 = MUTED, Font = Enum.Font.GothamMedium, TextSize = 12,
+			ClearTextOnFocus = false, Text = text or "", TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd}, parent)
+		corner(b, 10); stroke(b, 0.7, BLUE)
+		new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}, b)
+		return b
+	end
+	local keyBox = box(setCard, "API key (sk-ant-...)", cfg.key)
+	local modelBox = box(setCard, "Model", cfg.model)
+	toggle(setCard, "Allow Claude to run scripts  (run_luau tool)", function(v) cfg.allowRun = v end)
+	local statusLbl = note(setCard, "Not saved yet")
+	local function setStatus(msg, color)
+		statusLbl.Text = msg
+		statusLbl.TextColor3 = color or MUTED
+	end
+	if cfg.key ~= "" then setStatus("Key loaded from this device", GREENC) end
+	local function rowOf(parent, items)
+		local r = new("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1}, parent)
+		new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6)}, r)
+		for _, it in ipairs(items) do
+			local b = new("TextButton", {Text = it[1], Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE,
+				BackgroundColor3 = it.accent and BLUE2 or WHITE, BackgroundTransparency = it.accent and 0.15 or 0.9, AutoButtonColor = false,
+				Size = UDim2.new(1 / #items, -(6 * (#items - 1)) / #items, 1, 0)}, r)
+			corner(b, 10); stroke(b, 0.75, it.accent and BLUE or WHITE)
+			b.Activated:Connect(it[2])
+		end
+	end
+	rowOf(setCard, {
+		{"Save key", function()
+			cfg.key = keyBox.Text:match("^%s*(.-)%s*$")
+			cfg.model = modelBox.Text:match("^%s*(.-)%s*$")
+			if cfg.model == "" then cfg.model = "claude-sonnet-5-5" modelBox.Text = cfg.model end
+			saveCfg()
+			setStatus(cfg.key ~= "" and "Saved" or "Key is empty", cfg.key ~= "" and GREENC or REDC)
+		end, accent = true},
+		{"Remove key", function()
+			cfg.key = ""
+			keyBox.Text = ""
+			saveCfg()
+			setStatus("Key removed")
+		end},
+	})
+
+	---------------------------------------------------------------- Claude API (Messages API, with tool use)
+	local function api(body)
+		if cfg.key == "" then return nil, "Add your Claude API key first" end
+		local req = request or http_request or (syn and syn.request) or (http and http.request)
+		if not req then return nil, "this executor has no request function" end
+		local ok1, res = pcall(req, {Url = "https://api.anthropic.com/v1/messages", Method = "POST",
+			Headers = {["x-api-key"] = cfg.key, ["anthropic-version"] = "2023-06-01", ["content-type"] = "application/json"},
+			Body = HttpService:JSONEncode(body)})
+		if not ok1 then return nil, tostring(res) end
+		local okj, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+		if not okj or type(data) ~= "table" then return nil, "bad response (status " .. tostring(res.StatusCode) .. ")" end
+		if data.error then return nil, tostring(data.error.message or data.error.type) end
+		return data
+	end
+
+	---------------------------------------------------------------- tools Claude can use (they control the real hub features)
+	local TOOLS = {}
+	local function tool(name, desc, props, required, handler)
+		local schema = {type = "object"}
+		if props and next(props) then schema.properties = props schema.required = required or {} end
+		TOOLS[#TOOLS + 1] = {def = {name = name, description = desc, input_schema = schema}, run = handler}
+	end
+	local function humanoid() local c = lp.Character return c and c:FindFirstChildOfClass("Humanoid") end
+	local function rootPart() local c = lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
+	local function flag(a) return a.enabled ~= false end
+
+	tool("get_info", "Get info about the game and the player (game, players, position, health, speed).", nil, nil, function()
+		local r, h = rootPart(), humanoid()
+		local pos = r and string.format("%.0f, %.0f, %.0f", r.Position.X, r.Position.Y, r.Position.Z) or "no character"
+		return string.format("PlaceId %s | players %d/%d | position %s | health %s | walk speed %s | gravity %.1f",
+			tostring(game.PlaceId), #Players:GetPlayers(), Players.MaxPlayers, pos, h and math.floor(h.Health) or "-", h and h.WalkSpeed or "-", workspace.Gravity)
+	end)
+	tool("set_walkspeed", "Set the player's walk speed.", {value = {type = "number", description = "WalkSpeed, for example 50"}}, {"value"}, function(a)
+		local v = tonumber(a.value)
+		if not v then return "value must be a number" end
+		S.speed = math.clamp(v, 0, 1000)
+		if HubAPI.speed then HubAPI.speed(true) else S.speedOn = true end
+		return "Walk speed set to " .. S.speed
+	end)
+	tool("set_jumppower", "Set the player's jump power.", {value = {type = "number", description = "JumpPower, for example 100"}}, {"value"}, function(a)
+		local v = tonumber(a.value)
+		if not v then return "value must be a number" end
+		S.jump = math.clamp(v, 0, 1000)
+		if HubAPI.jump then HubAPI.jump(true) else S.jumpOn = true end
+		return "Jump power set to " .. S.jump
+	end)
+	tool("set_gravity", "Set the world gravity.", {value = {type = "number", description = "Gravity, the default is 196.2"}}, {"value"}, function(a)
+		local v = tonumber(a.value)
+		if not v then return "value must be a number" end
+		workspace.Gravity = v
+		return "Gravity set to " .. v
+	end)
+	tool("teleport", "Teleport the player to coordinates.", {x = {type = "number"}, y = {type = "number"}, z = {type = "number"}}, {"x", "y", "z"}, function(a)
+		local r = rootPart()
+		if not r then return "no character" end
+		r.CFrame = CFrame.new(tonumber(a.x) or 0, tonumber(a.y) or 0, tonumber(a.z) or 0)
+		return "Teleported"
+	end)
+	tool("teleport_to_player", "Teleport next to another player (by name or display name).", {name = {type = "string"}}, {"name"}, function(a)
+		local q = tostring(a.name):lower()
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= lp and (p.Name:lower():find(q, 1, true) or p.DisplayName:lower():find(q, 1, true)) then
+				local tr, r = p.Character and p.Character:FindFirstChild("HumanoidRootPart"), rootPart()
+				if tr and r then r.CFrame = tr.CFrame * CFrame.new(0, 0, 4) return "Teleported to " .. p.DisplayName end
+			end
+		end
+		return "Player not found"
+	end)
+	tool("toggle_fly", "Turn flying on or off.", {enabled = {type = "boolean"}}, {}, function(a)
+		if HubAPI.fly then HubAPI.fly(flag(a)) else S.fly = flag(a) end
+		return "Fly " .. (flag(a) and "on" or "off")
+	end)
+	tool("toggle_noclip", "Turn noclip on or off.", {enabled = {type = "boolean"}}, {}, function(a)
+		if HubAPI.noclip then HubAPI.noclip(flag(a)) else S.noclip = flag(a) end
+		return "Noclip " .. (flag(a) and "on" or "off")
+	end)
+	tool("toggle_esp", "Turn the player ESP highlight on or off.", {enabled = {type = "boolean"}}, {}, function(a)
+		if HubAPI.esp then HubAPI.esp(flag(a)) else S.esp = flag(a) end
+		return "ESP " .. (flag(a) and "on" or "off")
+	end)
+	tool("run_luau", "Run a Luau script. Only use this when the user explicitly asks you to run a script.", {code = {type = "string", description = "The Luau code"}}, {"code"}, function(a)
+		if not cfg.allowRun then
+			return "The user has not allowed running scripts. Ask them to turn on 'Allow Claude to run scripts' in the AI tab."
+		end
+		local loader = loadstring or load
+		if not loader then return "loadstring is not available in this executor" end
+		local fn, err = loader(tostring(a.code))
+		if not fn then return "Syntax error: " .. tostring(err) end
+		local ok1, res = pcall(fn)
+		if not ok1 then return "Runtime error: " .. tostring(res) end
+		return res ~= nil and tostring(res) or "Script ran OK"
+	end)
+
+	local function runTool(name, input)
+		for _, t in ipairs(TOOLS) do
+			if t.def.name == name then
+				local ok1, res = pcall(t.run, type(input) == "table" and input or {})
+				return ok1 and tostring(res) or ("Tool error: " .. tostring(res))
+			end
+		end
+		return "Unknown tool"
+	end
+
+	-- one question to Claude (loops while Claude keeps calling tools)
+	local function ask(system, messages, useTools, maxTokens)
+		local base = #messages
+		local toolDefs
+		if useTools then
+			toolDefs = {}
+			for _, t in ipairs(TOOLS) do toolDefs[#toolDefs + 1] = t.def end
+		end
+		for _ = 1, 8 do
+			local body = {model = cfg.model, max_tokens = maxTokens or 1500, system = system, messages = messages}
+			if toolDefs then body.tools = toolDefs end
+			local data, err = api(body)
+			if not data then
+				for i = #messages, base + 1, -1 do table.remove(messages, i) end
+				return nil, err
+			end
+			local content = data.content or {}
+			for _, b in ipairs(content) do
+				if b.type == "tool_use" and (type(b.input) ~= "table" or next(b.input) == nil) then b.input = {ok = true} end
+			end
+			table.insert(messages, {role = "assistant", content = content})
+			if data.stop_reason == "tool_use" then
+				local results = {}
+				for _, b in ipairs(content) do
+					if b.type == "tool_use" then
+						results[#results + 1] = {type = "tool_result", tool_use_id = b.id, content = runTool(b.name, b.input)}
+					end
+				end
+				table.insert(messages, {role = "user", content = results})
+			else
+				local parts = {}
+				for _, b in ipairs(content) do
+					if b.type == "text" then parts[#parts + 1] = b.text end
+				end
+				local text = table.concat(parts, "\n")
+				if text == "" then text = "(no text answer)" end
+				return text
+			end
+		end
+		for i = #messages, base + 1, -1 do table.remove(messages, i) end
+		return nil, "Stopped after 8 tool steps"
+	end
+
+	local SYSTEM_CHAT = "You are Claude, the AI assistant built into the BONA Roblox hub. Always answer in English, even if the user writes in another language. "
+		.. "Be short and clear. You can control the player with the provided tools (info, speed, jump, gravity, teleport, fly, noclip, ESP). "
+		.. "When the user asks for an action, use the matching tool instead of just describing it. Only use run_luau when the user explicitly asks you to run a script. "
+		.. "When you show Luau code, put it in a fenced lua code block."
+	local SYSTEM_CODE = "You are Claude Code inside the BONA hub for Roblox executors. Always reply in English. "
+		.. "When asked to write a script, reply with ONE fenced lua code block that contains the complete Luau script and nothing else. "
+		.. "When asked to change or fix a script, reply with ONE fenced lua code block that contains the complete updated script. "
+		.. "All code comments must be in English. When asked to explain a script, reply in short plain English without code blocks."
+
+	---------------------------------------------------------------- CLAUDE AI (chat)
+	local chatCard = listCard(pAI, "Claude AI  -  chat")
+	local log = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 190), BackgroundColor3 = INK, BackgroundTransparency = 0.35, BorderSizePixel = 0,
+		ScrollBarThickness = 3, ScrollBarImageColor3 = BLUE, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y}, chatCard)
+	corner(log, 10); stroke(log, 0.7, BLUE)
+	new("UIPadding", {PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 8)}, log)
+	new("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, log)
+	local order = 0
+	local function addBubble(role, text)
+		order += 1
+		local mine = (role == "user")
+		local f = new("Frame", {LayoutOrder = order, Size = UDim2.new(0.9, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			AnchorPoint = Vector2.new(mine and 1 or 0, 0), Position = UDim2.new(mine and 1 or 0, 0, 0, 0),
+			BackgroundColor3 = mine and BLUE2 or WHITE, BackgroundTransparency = mine and 0.45 or 0.92, BorderSizePixel = 0}, log)
+		corner(f, 10)
+		new("UIPadding", {PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10)}, f)
+		local t = new("TextBox", {Size = UDim2.new(1, 0, 0, 14), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+			Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = WHITE, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top, TextEditable = false, ClearTextOnFocus = false, MultiLine = true, Text = text}, f)
+		task.spawn(function()
+			task.wait()
+			log.CanvasPosition = Vector2.new(0, 1e6)
+		end)
+		return t
+	end
+
+	local chat, busy, lastAnswer = {}, false, ""
+	local chatBox = box(chatCard, "Ask Claude anything, or tell it what to do in the game", "")
+	local function sendChat()
+		local text = chatBox.Text:match("^%s*(.-)%s*$")
+		if text == "" or busy then return end
+		chatBox.Text = ""
+		busy = true
+		addBubble("user", text)
+		local thinking = addBubble("assistant", "Thinking...")
+		table.insert(chat, {role = "user", content = text})
+		task.spawn(function()
+			local answer, err = ask(SYSTEM_CHAT, chat, true, 1500)
+			busy = false
+			if answer then
+				thinking.Text = answer
+				lastAnswer = answer
+			else
+				table.remove(chat)
+				thinking.Text = "Error: " .. tostring(err)
+				thinking.TextColor3 = REDC
+				toast(false, "Not work")
+			end
+		end)
+	end
+	chatBox.FocusLost:Connect(function(enter) if enter then sendChat() end end)
+	rowOf(chatCard, {
+		{"Send", sendChat, accent = true},
+		{"New chat", function()
+			chat = {}
+			for _, c in ipairs(log:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+			lastAnswer = ""
+		end},
+		{"Copy answer", function()
+			local fn = setclipboard or toclipboard or set_clipboard
+			if fn and lastAnswer ~= "" then pcall(fn, lastAnswer) toast(true, "Copied") end
+		end},
+	})
+
+	---------------------------------------------------------------- CLAUDE CODE (write / change / fix / explain, uses the Executor editor)
+	local codeCard = listCard(pAI, "Claude Code  -  write and change scripts")
+	note(codeCard, "Write: describe the script you want. Change / Fix / Explain use the script that is in the Executor editor.")
+	local instrBox = box(codeCard, "What should the script do? Or what should change?", "")
+	local outScroll = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 150), BackgroundColor3 = INK, BackgroundTransparency = 0.35, BorderSizePixel = 0,
+		ScrollBarThickness = 3, ScrollBarImageColor3 = BLUE, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.XY,
+		ScrollingDirection = Enum.ScrollingDirection.XY}, codeCard)
+	corner(outScroll, 10); stroke(outScroll, 0.7, BLUE)
+	new("UIPadding", {PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 6)}, outScroll)
+	local outBox = new("TextBox", {Size = UDim2.new(0, 260, 0, 130), AutomaticSize = Enum.AutomaticSize.XY, BackgroundTransparency = 1,
+		Font = Enum.Font.Code, TextSize = 12, TextColor3 = Color3.fromRGB(235, 240, 255), MultiLine = true, TextEditable = false, ClearTextOnFocus = false,
+		TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+		Text = "-- Claude's answer appears here"}, outScroll)
+	local codeStatus = note(codeCard, "Ready")
+	local lastCode = ""
+
+	local function extractCode(text)
+		return text:match("```[%w]*\n(.-)```") or text
+	end
+	local function runCodeJob(kind)
+		if busy then return end
+		local instr = instrBox.Text:match("^%s*(.-)%s*$")
+		local current = ExecHub.getCode and ExecHub.getCode() or ""
+		local prompt
+		if kind == "write" then
+			if instr == "" then codeStatus.Text = "Describe the script first" codeStatus.TextColor3 = REDC return end
+			prompt = instr
+		elseif current:gsub("%s", "") == "" then
+			codeStatus.Text = "The Executor editor is empty. Paste or write a script there first."
+			codeStatus.TextColor3 = REDC
+			return
+		elseif kind == "change" then
+			if instr == "" then codeStatus.Text = "Say what should change" codeStatus.TextColor3 = REDC return end
+			prompt = "Here is my current script:\n```lua\n" .. current .. "\n```\nChange it like this: " .. instr .. "\nReturn the complete updated script."
+		elseif kind == "fix" then
+			prompt = "Find and fix the errors in this script:\n```lua\n" .. current .. "\n```\n" .. (instr ~= "" and ("Extra info: " .. instr .. "\n") or "")
+				.. "Return the complete fixed script. Put a short English comment above each fix."
+		else
+			prompt = "Explain what this script does:\n```lua\n" .. current .. "\n```"
+		end
+		busy = true
+		codeStatus.Text = "Claude is working..."
+		codeStatus.TextColor3 = MUTED
+		task.spawn(function()
+			local answer, err = ask(SYSTEM_CODE, {{role = "user", content = prompt}}, false, 4096)
+			busy = false
+			if not answer then
+				codeStatus.Text = "Error: " .. tostring(err)
+				codeStatus.TextColor3 = REDC
+				toast(false, "Not work")
+				return
+			end
+			if kind == "explain" then
+				lastCode = ""
+				outBox.Text = answer
+			else
+				lastCode = extractCode(answer)
+				outBox.Text = lastCode
+			end
+			codeStatus.Text = "Done"
+			codeStatus.TextColor3 = GREENC
+			toast(true, "Successfully")
+		end)
+	end
+	rowOf(codeCard, {
+		{"Write script", function() runCodeJob("write") end, accent = true},
+		{"Change editor code", function() runCodeJob("change") end},
+	})
+	rowOf(codeCard, {
+		{"Fix editor code", function() runCodeJob("fix") end},
+		{"Explain editor code", function() runCodeJob("explain") end},
+	})
+	rowOf(codeCard, {
+		{"Put in editor", function()
+			if lastCode == "" then codeStatus.Text = "No code to insert yet" codeStatus.TextColor3 = REDC return end
+			if ExecHub.setCode then ExecHub.setCode(lastCode) ExecHub.show() end
+		end, accent = true},
+		{"Run", function()
+			if lastCode == "" then codeStatus.Text = "No code to run yet" codeStatus.TextColor3 = REDC return end
+			if ExecHub.run then task.spawn(ExecHub.run, lastCode) end
+		end},
+		{"Copy", function()
+			local fn = setclipboard or toclipboard or set_clipboard
+			if fn and lastCode ~= "" then pcall(fn, lastCode) toast(true, "Copied") end
+		end},
+	})
+
+	setMode = function(m)
+		chatCard.Visible = (m == "CHAT")
+		codeCard.Visible = (m == "CODE")
+		for key, b in pairs(modeBtns) do b.BackgroundColor3 = (key == m) and BLUE2 or INK end
+	end
+	setMode("CHAT")
+end
+do
+	local ok, err = pcall(BONA_initAI)
+	if not ok then warn("[BONA] AI failed to load: " .. tostring(err)) end
+end
+
+local pESP = addTab("ESP")
+-- ESP is a dedicated main sidebar tab, separate from Visuals.
+do
+	local espCard = listCard(pESP, "ESP Functions")
+	local ESP_ICONS = {
+		player = {"rbxassetid://6031265976", "👤", "ESP Player"},
+		name = {"rbxassetid://6031280882", "🏷️", "ESP Name"},
+		line = {"rbxassetid://6031075938", "📏", "ESP Line"},
+		skeleton = {"rbxassetid://6031094678", "🦴", "ESP Skeleton"},
+		minecraft = {"rbxassetid://6031071053", "🟦", "ESP Hitbox Minecraft"},
+		roblox = {"rbxassetid://6031071053", "⬜", "ESP Hitbox Roblox"},
+		charm = {"rbxassetid://6031280885", "✨", "ESP Charm"},
+		coords = {"rbxassetid://6031082533", "📍", "ESP Coordinates X / Y / Z"},
+	}
+	local function espControl(key)
+		local data = ESP_ICONS[key]
+		local r = row(espCard, 38)
+		local icon = new("ImageLabel", {Name = "FeatureIcon", BackgroundTransparency = 1,
+			Image = data[1], ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromOffset(21, 21),
+			Position = UDim2.new(0, 9, 0.5, -10)}, r)
+		local fallback = txt(r, data[2], UDim2.new(0, 9, 0, 0), UDim2.fromOffset(24, 38),
+			{size = 16, align = Enum.TextXAlignment.Center})
+		icon:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+			fallback.Visible = not icon.IsLoaded
+		end)
+		fallback.Visible = not icon.IsLoaded
+		txt(r, data[3], UDim2.new(0, 38, 0, 0), UDim2.new(1, -100, 1, 0), {size = 12})
+		local on = false
+		local sw = new("Frame", {Size = UDim2.fromOffset(40, 20), Position = UDim2.new(1, -50, 0.5, -10),
+			BackgroundColor3 = INK, BackgroundTransparency = 0.2}, r)
+		corner(sw, 10); stroke(sw, 0.6)
+		local knob = new("Frame", {Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 0.5, -7), BackgroundColor3 = WHITE}, sw)
+		corner(knob, 7)
+		local hit = new("TextButton", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = ""}, r)
+		hit.Activated:Connect(function()
+			on = not on
+			tween(knob, 0.18, {Position = on and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)})
+			tween(sw, 0.18, {BackgroundColor3 = on and BLUE or INK, BackgroundTransparency = on and 0.1 or 0.2})
+			setESPFeature(key, on)
+		end)
+	end
+	for _, key in ipairs({"player", "name", "line", "skeleton", "minecraft", "roblox", "charm", "coords"}) do
+		espControl(key)
+	end
+end
+HubAPI.esp = function(v)
+	S.esp = v
+	setLegacyPlayerESP(v)
+end
+
 local pVis = addTab("Visuals")
 local vc = listCard(pVis, "World & Players")
-toggle(vc, "Player ESP", function(v)
-	S.esp = v
-	for _, p in ipairs(Players:GetPlayers()) do if v then addESP(p) else clearESP(p) end end
-end)
 toggle(vc, "Fullbright", function(v) setFullbright(v) end)
+
+-- BONA COLOR RESTORER: OFF by default. When enabled, disables every
+-- ColorCorrectionEffect under Lighting and keeps newly-added/re-enabled effects off.
+do
+	local colorCard = listCard(pVis, "Color Restorer")
+	local status = txt(colorCard, "OFF - Game color effects are untouched",
+		UDim2.new(0, 12, 0, 0), UDim2.new(1, -24, 0, 28), {color = MUTED, size = 11})
+	local enabled = false
+	local original = {}
+	local effectConnections = {}
+
+	local function disableEffect(effect)
+		if not effect:IsA("ColorCorrectionEffect") then return end
+		if original[effect] == nil then original[effect] = effect.Enabled end
+		if effect.Enabled then effect.Enabled = false end
+		if not effectConnections[effect] then
+			effectConnections[effect] = effect:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if enabled and effect.Parent and effect.Enabled then
+					effect.Enabled = false
+				end
+			end)
+		end
+	end
+
+	local function enableRestorer()
+		for _, effect in ipairs(Lighting:GetDescendants()) do disableEffect(effect) end
+		status.Text = "ON - Color correction effects are disabled"
+		status.TextColor3 = BLUE
+	end
+
+	local function restoreOriginal()
+		for effect, state in pairs(original) do
+			if effect and effect.Parent then effect.Enabled = state end
+		end
+		status.Text = "OFF - Original effect settings restored"
+		status.TextColor3 = MUTED
+	end
+
+	-- Default OFF: no lighting changes happen until the user switches it ON.
+	toggle(colorCard, "BONA Color Restorer", function(v)
+		enabled = v
+		if enabled then enableRestorer() else restoreOriginal() end
+	end, false)
+
+	Lighting.DescendantAdded:Connect(function(obj)
+		if enabled and obj:IsA("ColorCorrectionEffect") then
+			task.defer(function()
+				if enabled and obj.Parent then disableEffect(obj) end
+			end)
+		end
+	end)
+end
+
+-- BONA DAY / NIGHT: manually set the world lighting time from the Visuals tab.
+do
+	local timeCard = listCard(pVis, "Day / Night")
+	local timeStatus = txt(timeCard, "Current time: " .. string.format("%02d:00", math.floor(Lighting.ClockTime)),
+		UDim2.new(0, 12, 0, 0), UDim2.new(1, -24, 0, 24), {color = MUTED, size = 11})
+	local function setWorldTime(hour, label)
+		Lighting.ClockTime = hour
+		timeStatus.Text = "World time: " .. label .. " (" .. string.format("%02d:00", hour) .. ")"
+	end
+	button(timeCard, "☀  DAY", function() setWorldTime(14, "Day") end)
+	button(timeCard, "☾  NIGHT", function() setWorldTime(0, "Night") end)
+end
 
 -- INSTANT GRAB: removes the hold time on every ProximityPrompt and restores it when switched off.
 -- Works for PC (key) and mobile (tap) because it only changes HoldDuration; new prompts are picked up automatically.
@@ -3762,6 +5224,311 @@ do
 			release()
 			setInfo()
 		end
+	end)
+end
+
+
+---------------------------------------------------------------- SERVER HOP PAGE
+do
+	local pHop = addTab("Server Hop")
+
+	-- The scan report occupies the main center area after a Find button is pressed.
+	-- Search controls and the scan report are separate cards so the report can replace
+	-- the controls cleanly on small/mobile screens.
+	local progressCard = listCard(pHop, "BONA SERVER SCAN")
+	progressCard.Visible = false
+
+	local progressPanel = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 270),
+		BackgroundColor3 = Color3.fromRGB(17, 17, 20),
+		BorderSizePixel = 0
+	}, progressCard)
+	corner(progressPanel, 12)
+
+	local ring = new("Frame", {
+		Size = UDim2.fromOffset(150, 150),
+		Position = UDim2.new(0.34, -75, 0, 12),
+		BackgroundTransparency = 1
+	}, progressPanel)
+
+	local ringSegments = {}
+	for i = 1, 60 do
+		local angle = math.rad((i / 60) * 360 - 90)
+		local segment = new("Frame", {
+			Size = UDim2.fromOffset(7, 15),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, math.cos(angle) * 64, 0.5, math.sin(angle) * 64),
+			Rotation = (i / 60) * 360,
+			BackgroundColor3 = Color3.fromRGB(57, 53, 67),
+			BorderSizePixel = 0
+		}, ring)
+		corner(segment, 5)
+		ringSegments[i] = segment
+	end
+
+	local percentLabel = txt(ring, "0%", UDim2.new(0, 0, 0.5, -19), UDim2.new(1, 0, 0, 38),
+		{color = WHITE, size = 29, font = Enum.Font.GothamBold, align = Enum.TextXAlignment.Center})
+
+	local modeLabel = txt(progressPanel, "FPY", UDim2.new(0.69, 0, 0, 58), UDim2.new(0.29, -8, 0, 42),
+		{color = WHITE, size = 28, font = Enum.Font.GothamBold, align = Enum.TextXAlignment.Center})
+	local modeSubLabel = txt(progressPanel, "FEW PLAYER", UDim2.new(0.68, 0, 0, 101), UDim2.new(0.30, -8, 0, 30),
+		{color = Color3.fromRGB(190, 160, 255), size = 13, font = Enum.Font.GothamBold, align = Enum.TextXAlignment.Center})
+
+	local countLabel = txt(progressPanel, "0 / 90", UDim2.new(0, 0, 0, 170), UDim2.new(1, 0, 0, 34),
+		{color = Color3.fromRGB(190, 160, 255), size = 30, font = Enum.Font.GothamBold, align = Enum.TextXAlignment.Center})
+	local failedLabel = txt(progressPanel, "0 tests failed", UDim2.new(0, 0, 0, 207), UDim2.new(1, 0, 0, 22),
+		{color = Color3.fromRGB(230, 90, 105), size = 13, font = Enum.Font.GothamBold, align = Enum.TextXAlignment.Center})
+	local statsLabel = txt(progressPanel, "Time Taken (seconds)  0.00     BONA Scan Version  2.0     Executor  Unknown",
+		UDim2.new(0, 12, 0, 239), UDim2.new(1, -24, 0, 24),
+		{color = Color3.fromRGB(180, 180, 188), size = 9, font = Enum.Font.Gotham})
+
+	local hopCard = listCard(pHop, "SERVER HOP")
+	local hopStatus = txt(hopCard, "Choose a server search below.", UDim2.new(), UDim2.new(1, 0, 0, 28),
+		{color = MUTED, size = 12})
+
+	local resultCard = listCard(pHop, "Recommended Servers")
+	local resultRows = {}
+	local scanning = false
+	local HttpService = game:GetService("HttpService")
+
+	local function updateScanProgress(done, failed, elapsed, executorName, mode)
+		if mode == "full" then
+			modeLabel.Text = "ALMOSF"
+			modeSubLabel.Text = "ALMOST FULL"
+		else
+			modeLabel.Text = "FPY"
+			modeSubLabel.Text = "FEW PLAYER"
+		end
+
+		local pct = math.clamp(math.floor((done / 90) * 100), 0, 100)
+		percentLabel.Text = tostring(pct) .. "%"
+		countLabel.Text = tostring(done) .. " / 90"
+		failedLabel.Text = tostring(failed) .. " tests failed"
+		statsLabel.Text = string.format("Time: %.2fs   |   BONA Scan: 2.0   |   Executor: %s",
+			elapsed or 0, tostring(executorName or "Unknown"))
+
+		local lit = math.floor((pct / 100) * #ringSegments)
+		for i, segment in ipairs(ringSegments) do
+			segment.BackgroundColor3 = i <= lit and Color3.fromRGB(177, 139, 255)
+				or Color3.fromRGB(57, 53, 67)
+		end
+	end
+
+	local function clearResults()
+		for _, item in ipairs(resultRows) do
+			if item and item.Parent then item:Destroy() end
+		end
+		table.clear(resultRows)
+	end
+
+	local function getRequestFunction()
+		if typeof(request) == "function" then return request end
+		if typeof(http_request) == "function" then return http_request end
+		if syn and typeof(syn.request) == "function" then return syn.request end
+		return nil
+	end
+
+	local function fetchServerPage(cursor, sortOrder)
+		local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId)
+			.. "/servers/Public?sortOrder=" .. sortOrder .. "&limit=100"
+		if cursor and cursor ~= "" then
+			url = url .. "&cursor=" .. HttpService:UrlEncode(cursor)
+		end
+
+		local req = getRequestFunction()
+		if req then
+			local response = req({Url = url, Method = "GET", Headers = {["Content-Type"] = "application/json"}})
+			if not response or (response.StatusCode and response.StatusCode >= 400) then
+				error("Roblox server API returned an error.")
+			end
+			local body = response.Body or response.body
+			if type(body) ~= "string" then error("Empty server response.") end
+			return HttpService:JSONDecode(body)
+		end
+		return HttpService:JSONDecode(game:HttpGet(url))
+	end
+
+	local function copyText(value)
+		local clipboard = setclipboard or toclipboard
+		if typeof(clipboard) == "function" then
+			local ok = pcall(clipboard, tostring(value))
+			return ok
+		end
+		return false
+	end
+
+	local function addServerResult(server, index, mode)
+		local entry = row(resultCard, 94)
+		entry.BackgroundColor3 = Color3.fromRGB(244, 246, 249)
+		entry.BackgroundTransparency = 0
+		table.insert(resultRows, entry)
+
+		local capacity = tonumber(server.maxPlayers) or 0
+		local playing = tonumber(server.playing) or 0
+		local serverId = tostring(server.id or "Unknown")
+
+		local avatar = new("Frame", {
+			Size = UDim2.fromOffset(58, 58),
+			Position = UDim2.new(0, 8, 0.5, -29),
+			BackgroundColor3 = Color3.fromRGB(222, 229, 237),
+			BorderSizePixel = 0
+		}, entry)
+		corner(avatar, 8)
+		txt(avatar, "👥", UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 1, 0),
+			{align = Enum.TextXAlignment.Center, color = Color3.fromRGB(35, 49, 65), size = 25})
+
+		local nameLabel = txt(entry, "Players: " .. tostring(playing) .. " / " .. tostring(capacity),
+			UDim2.new(0, 76, 0, 8), UDim2.new(1, -252, 0, 23),
+			{color = Color3.fromRGB(20, 25, 32), size = 15, font = Enum.Font.GothamBold})
+		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+		local idLabel = txt(entry, "SERVER ID:\n" .. serverId,
+			UDim2.new(0, 76, 0, 31), UDim2.new(1, -166, 0, 54),
+			{color = Color3.fromRGB(65, 76, 90), size = 8, font = Enum.Font.Code})
+		idLabel.TextXAlignment = Enum.TextXAlignment.Left
+		idLabel.TextYAlignment = Enum.TextYAlignment.Top
+		idLabel.TextWrapped = true
+		idLabel.TextTruncate = Enum.TextTruncate.None
+
+		local copy = new("TextButton", {
+			Size = UDim2.new(0, 68, 0, 32),
+			Position = UDim2.new(1, -158, 0, 12),
+			BackgroundColor3 = Color3.fromRGB(220, 228, 237),
+			Text = "COPY", TextColor3 = Color3.fromRGB(32, 44, 58),
+			TextSize = 10, Font = Enum.Font.GothamBold, AutoButtonColor = true
+		}, entry)
+		corner(copy, 8)
+		copy.MouseButton1Click:Connect(function()
+			if copyText(serverId) then
+				copy.Text = "COPIED"
+			else
+				copy.Text = "N/A"
+				hopStatus.Text = "Clipboard is not supported by this executor."
+			end
+			task.delay(1.2, function()
+				if copy and copy.Parent then copy.Text = "COPY" end
+			end)
+		end)
+
+		local join = new("TextButton", {
+			Size = UDim2.new(0, 86, 0, 36),
+			Position = UDim2.new(1, -92, 0, 50),
+			BackgroundColor3 = Color3.fromRGB(76, 190, 137),
+			Text = "JOIN", TextColor3 = Color3.fromRGB(255, 255, 255),
+			TextSize = 12, Font = Enum.Font.GothamBold, AutoButtonColor = true
+		}, entry)
+		corner(join, 9)
+		join.MouseButton1Click:Connect(function()
+			if server.id and server.id ~= game.JobId then
+				hopStatus.Text = "Joining server with " .. tostring(playing) .. " players..."
+				local ok, err = pcall(function()
+					TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, lp)
+				end)
+				if not ok then hopStatus.Text = "Join failed: " .. tostring(err) end
+			else
+				hopStatus.Text = "This is your current server."
+			end
+		end)
+	end
+
+	local function scanServers(mode, autoJoin)
+		if scanning then return end
+		scanning = true
+		hopCard.Visible = false
+		progressCard.Visible = true
+		clearResults()
+
+		local startedAt = os.clock()
+		local executorName = "Unknown"
+		pcall(function()
+			if typeof(identifyexecutor) == "function" then
+				executorName = identifyexecutor()
+			end
+		end)
+
+		updateScanProgress(0, 0, 0, executorName, mode)
+		hopStatus.Text = mode == "low" and "Searching for low-player servers..."
+			or "Searching for nearly-full servers..."
+
+		task.spawn(function()
+			local ok, err = pcall(function()
+				local sortOrder = mode == "low" and "Asc" or "Desc"
+				local candidates, found, seen = {}, {}, {}
+				local cursor
+				local failed, completed = 0, 0
+
+				for page = 1, 3 do
+					local data = fetchServerPage(cursor, sortOrder)
+					for _, server in ipairs(data.data or {}) do
+						table.insert(candidates, server)
+					end
+					cursor = data.nextPageCursor
+					if not cursor or #candidates >= 300 then break end
+				end
+
+				for i = 1, 90 do
+					local server = candidates[i]
+					if server then
+						local id = server.id
+						local playing = tonumber(server.playing)
+						local maximum = tonumber(server.maxPlayers)
+						if id and id ~= game.JobId and playing and maximum and maximum > 0
+							and playing < maximum and not seen[id] then
+							seen[id] = true
+							table.insert(found, server)
+						else
+							failed = failed + 1
+						end
+					else
+						failed = failed + 1
+					end
+
+					completed = i
+					updateScanProgress(completed, failed, os.clock() - startedAt, executorName, mode)
+					task.wait(0.025)
+				end
+
+				if mode == "low" then
+					table.sort(found, function(a, b)
+						return (tonumber(a.playing) or 0) < (tonumber(b.playing) or 0)
+					end)
+				else
+					table.sort(found, function(a, b)
+						local ap = (tonumber(a.maxPlayers) or 0) - (tonumber(a.playing) or 0)
+						local bp = (tonumber(b.maxPlayers) or 0) - (tonumber(b.playing) or 0)
+						return ap < bp
+					end)
+				end
+
+				for i = 1, math.min(#found, 10) do
+					addServerResult(found[i], i, mode)
+				end
+
+				if autoJoin and found[1] then
+					hopStatus.Text = "Joining the best matching server..."
+					TeleportService:TeleportToPlaceInstance(game.PlaceId, found[1].id, lp)
+				else
+					hopStatus.Text = #found > 0 and ("Found " .. #found .. " servers. Tap JOIN to switch.")
+						or "No available servers found. Try scanning again."
+				end
+			end)
+
+			if not ok then
+				hopStatus.Text = "Server search failed. Check HTTP request support. " .. tostring(err)
+			end
+			scanning = false
+		end)
+	end
+
+	button(hopCard, "Find Low-Player Servers", function() scanServers("low") end)
+	button(hopCard, "Hop to Lowest-Player Server", function() scanServers("low", true) end)
+	button(hopCard, "Find Nearly-Full Servers", function() scanServers("full") end)
+	button(hopCard, "Hop to Nearly-Full Server", function() scanServers("full", true) end)
+	button(hopCard, "Refresh Server Recommendations", function() scanServers("low") end)
+
+	button(progressCard, "BACK TO SERVER HOP", function()
+		progressCard.Visible = false
+		hopCard.Visible = true
 	end)
 end
 
